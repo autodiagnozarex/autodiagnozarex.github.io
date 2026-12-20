@@ -1438,6 +1438,71 @@ body.detail-open main > section:not(.product-detail-page) {
     @keyframes rexSuccessPop { from { opacity: 0; transform: translateY(16px) scale(.94); } to { opacity: 1; transform: translateY(0) scale(1); } }
     @keyframes rexCheck { from { transform: scale(.45) rotate(-25deg); opacity: 0; } to { transform: scale(1) rotate(0); opacity: 1; } }
 
+
+
+    /* SHOPPING CART + BUY NOW */
+    .cart-nav-button {
+      position: relative; display: inline-flex; align-items: center; gap: 8px;
+      padding: 10px 13px; border: 1px solid #3a3a3a; border-radius: 8px;
+      background: #151515; color: #fff; font-size: 12px; font-weight: 900; cursor: pointer;
+      white-space: nowrap; transition: .2s;
+    }
+    .cart-nav-button:hover { border-color: var(--green); color: var(--green); }
+    .cart-count {
+      display: inline-grid; place-items: center; min-width: 19px; height: 19px;
+      padding: 0 5px; border-radius: 20px; background: var(--red); color: #fff;
+      font-size: 10px; font-weight: 900;
+    }
+    .product-actions { display:flex; flex-direction:column; gap:8px; width:100%; }
+    .product-actions .order-btn, .product-actions .add-cart-btn { width:100%; min-height:39px; }
+    .product-actions .order-btn { background:var(--green); color:#061b0d; }
+    .add-cart-btn {
+      border:1px solid #484848; border-radius:6px; background:#191919; color:#f3f3f3;
+      padding:9px 11px; font-size:11px; font-weight:900; cursor:pointer; transition:.2s;
+    }
+    .add-cart-btn:hover { border-color:var(--green); color:var(--green); background:#102017; }
+    .add-cart-btn:disabled { opacity:.45; cursor:not-allowed; }
+    .detail-actions { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:16px; }
+    .detail-actions .detail-order { margin:0; }
+    .detail-add-cart { border:1px solid #4a4a4a; border-radius:7px; background:#171717; color:#fff; font-weight:900; cursor:pointer; padding:12px 10px; }
+    .detail-add-cart:hover { border-color:var(--green); color:var(--green); }
+    .rex-cart-overlay {
+      position:fixed; inset:0; z-index:10001; display:none; justify-content:flex-end;
+      background:rgba(0,0,0,.76); backdrop-filter:blur(6px);
+    }
+    .rex-cart-overlay.open { display:flex; }
+    .rex-cart-panel {
+      width:min(470px,100%); height:100%; overflow:auto; padding:24px;
+      background:#101010; border-left:1px solid #333; box-shadow:-20px 0 60px rgba(0,0,0,.45);
+      animation:rexCartSlide .25s ease both;
+    }
+    @keyframes rexCartSlide { from { transform:translateX(35px); opacity:.5; } to { transform:translateX(0); opacity:1; } }
+    .rex-cart-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:22px; }
+    .rex-cart-head h2 { font-size:23px; }
+    .rex-cart-close { width:38px; height:38px; border:0; border-radius:50%; background:#292929; color:#fff; font-size:23px; cursor:pointer; }
+    .rex-cart-empty { padding:45px 12px; text-align:center; color:#999; }
+    .rex-cart-empty strong { display:block; color:#eee; font-size:17px; margin-bottom:7px; }
+    .rex-cart-list { display:grid; gap:12px; }
+    .rex-cart-item { display:grid; grid-template-columns:1fr auto; gap:12px; padding:14px; border:1px solid #303030; border-radius:11px; background:#171717; }
+    .rex-cart-item h3 { font-size:14px; margin-bottom:4px; }
+    .rex-cart-item-price { color:#9af0b4; font-size:13px; font-weight:900; }
+    .rex-cart-item-controls { display:flex; align-items:center; gap:7px; margin-top:10px; }
+    .rex-cart-item-controls button { width:29px; height:29px; border:1px solid #444; border-radius:6px; background:#222; color:#fff; cursor:pointer; }
+    .rex-cart-remove { color:#ff8585 !important; margin-left:4px; }
+    .rex-cart-total { display:flex; justify-content:space-between; gap:12px; padding:18px 0; margin-top:18px; border-top:1px solid #333; font-weight:900; }
+    .rex-cart-total strong { color:#9af0b4; font-size:22px; }
+    .rex-cart-checkout { width:100%; padding:14px; border:0; border-radius:9px; background:var(--green); color:#061b0d; font-weight:900; cursor:pointer; }
+    .rex-cart-checkout:disabled { opacity:.4; cursor:not-allowed; }
+    .rex-cart-hint { color:#888; font-size:11px; line-height:1.5; margin-top:12px; }
+    @media(max-width:760px) {
+      .nav-right { gap:12px; }
+      .cart-nav-button { padding:9px 10px; }
+    }
+    @media(max-width:520px) {
+      .detail-actions { grid-template-columns:1fr; }
+      .rex-cart-panel { padding:19px; }
+    }
+
   </style>
   
 </head>
@@ -1472,9 +1537,10 @@ body.detail-open main > section:not(.product-detail-page) {
         <h3>Informacionet e produktit</h3>
         <ul class="product-details" id="detailFeatures"></ul>
 
-        <button type="button" class="detail-order" id="detailOrder">
-          💬 Porosit tani
-        </button>
+        <div class="detail-actions">
+          <button type="button" class="detail-order" id="detailOrder">BUY NOW</button>
+          <button type="button" class="detail-add-cart" id="detailAddCart">＋ ADD TO CART</button>
+        </div>
       </div>
     </div>
 
@@ -1516,6 +1582,10 @@ body.detail-open main > section:not(.product-detail-page) {
           <a href="https://www.tiktok.com/@autodiagnoza.rex"
              target="_blank" rel="noopener noreferrer">TikTok ↗</a>
         </div>
+
+        <button class="cart-nav-button" id="openCartButton" type="button" aria-label="Hap shportën">
+          🛒 CART <span class="cart-count" id="cartCount">0</span>
+        </button>
       </div>
 
     </div>
@@ -1809,8 +1879,10 @@ body.detail-open main > section:not(.product-detail-page) {
               </ul>
               <div class="product-bottom">
                 <div class="price">65€ <small>/ copë</small></div>
-                <button class="order-btn" type="button"
-                  data-product="Delphi DS150E" data-price="65€">Porosit tani</button>
+                <div class="product-actions">
+                  <button class="order-btn" type="button" data-product="Delphi DS150E" data-price="65€">BUY NOW</button>
+                  <button class="add-cart-btn" type="button" data-product="Delphi DS150E" data-price="65€">＋ ADD TO CART</button>
+                </div>
               </div>
             </div>
           </article>
@@ -1840,8 +1912,10 @@ body.detail-open main > section:not(.product-detail-page) {
               </ul>
               <div class="product-bottom">
                 <div class="price">40€ <small>/ copë</small></div>
-                <button class="order-btn" type="button"
-                  data-product="BMW ENET" data-price="40€">Porosit tani</button>
+                <div class="product-actions">
+                  <button class="order-btn" type="button" data-product="BMW ENET" data-price="40€">BUY NOW</button>
+                  <button class="add-cart-btn" type="button" data-product="BMW ENET" data-price="40€">＋ ADD TO CART</button>
+                </div>
               </div>
             </div>
           </article>
@@ -1871,8 +1945,10 @@ body.detail-open main > section:not(.product-detail-page) {
               </ul>
               <div class="product-bottom">
                 <div class="price">20€ <small>/ copë</small></div>
-                <button class="order-btn" type="button"
-                  data-product="Kabllo VAG-KKL" data-price="20€">Porosit tani</button>
+                <div class="product-actions">
+                  <button class="order-btn" type="button" data-product="Kabllo VAG-KKL" data-price="20€">BUY NOW</button>
+                  <button class="add-cart-btn" type="button" data-product="Kabllo VAG-KKL" data-price="20€">＋ ADD TO CART</button>
+                </div>
               </div>
             </div>
           </article>
@@ -1902,8 +1978,10 @@ body.detail-open main > section:not(.product-detail-page) {
               </ul>
               <div class="product-bottom">
                 <div class="price">45€ <small>/ copë</small></div>
-                <button class="order-btn" type="button"
-                  data-product="VCDS HEX-V2" data-price="45€">Porosit tani</button>
+                <div class="product-actions">
+                  <button class="order-btn" type="button" data-product="VCDS HEX-V2" data-price="45€">BUY NOW</button>
+                  <button class="add-cart-btn" type="button" data-product="VCDS HEX-V2" data-price="45€">＋ ADD TO CART</button>
+                </div>
               </div>
             </div>
           </article>
@@ -2220,7 +2298,7 @@ function openProductDetail(card) {
   detailStock.textContent = isInStock ? "In stock" : "Out of stock";
   detailStock.classList.toggle("out-of-stock", !isInStock);
   detailOrderButton.disabled = !isInStock;
-  detailOrderButton.textContent = isInStock ? "💬 Porosit tani" : "Out of stock";
+  detailOrderButton.textContent = isInStock ? "BUY NOW" : "Out of stock";
 
   document.getElementById("detailCategory").textContent =
     category ? category.textContent : "Diagnostikë";
@@ -2260,7 +2338,7 @@ productCards.forEach(function (card) {
   card.style.cursor = "pointer";
 
   card.addEventListener("click", function (event) {
-    if (event.target.closest(".order-btn")) return;
+    if (event.target.closest(".order-btn, .add-cart-btn")) return;
     openProductDetail(card);
   });
 
@@ -2270,7 +2348,7 @@ productCards.forEach(function (card) {
   card.addEventListener("keydown", function (event) {
     if (
       (event.key === "Enter" || event.key === " ") &&
-      !event.target.closest(".order-btn")
+      !event.target.closest(".order-btn, .add-cart-btn")
     ) {
       event.preventDefault();
       openProductDetail(card);
@@ -2300,6 +2378,18 @@ window.addEventListener("popstate", function () {
 });
   </script>
 
+
+  <!-- SHOPPING CART -->
+  <div class="rex-cart-overlay" id="rexCartOverlay" aria-hidden="true">
+    <aside class="rex-cart-panel" role="dialog" aria-modal="true" aria-labelledby="rexCartTitle">
+      <div class="rex-cart-head">
+        <h2 id="rexCartTitle">🛒 Shporta ime</h2>
+        <button type="button" class="rex-cart-close" id="closeCartButton" aria-label="Mbyll shportën">×</button>
+      </div>
+      <div id="rexCartContents"></div>
+    </aside>
+  </div>
+  <button type="button" id="rexCartCheckoutTrigger" class="order-btn" data-product="Shporta" data-price="0" hidden>Checkout</button>
 
   <!-- POROSIA ONLINE -->
   <div class="rex-order-modal" id="rexOrderModal" aria-hidden="true">
@@ -2405,6 +2495,137 @@ window.addEventListener("popstate", function () {
       }
     }, true);
 
+    // Shporta ruhet në pajisjen e klientit dhe përdor të njëjtin formular ekzistues të porosisë.
+    const cartKey = "rex_store_cart_v1";
+    let cart = [];
+    try { cart = JSON.parse(localStorage.getItem(cartKey) || "[]"); } catch (_) { cart = []; }
+    if (!Array.isArray(cart)) cart = [];
+    const cartOverlay = document.getElementById("rexCartOverlay");
+    const cartContents = document.getElementById("rexCartContents");
+    const cartCount = document.getElementById("cartCount");
+    const cartTrigger = document.getElementById("rexCartCheckoutTrigger");
+    const money = value => Number(value || 0).toLocaleString("en-US", { maximumFractionDigits: 2 }) + "€";
+    const priceValue = value => Number(String(value || "").replace(/[^0-9.,]/g, "").replace(",", ".")) || 0;
+    function saveCart() {
+      localStorage.setItem(cartKey, JSON.stringify(cart));
+      renderCart();
+    }
+    function getCardProduct(button) {
+      const card = button.closest(".product-card");
+      if (!card || card.dataset.stock === "out") return null;
+      return {
+        name: button.dataset.product,
+        price: priceValue(button.dataset.price),
+        image: card.querySelector(".product-image img")?.getAttribute("src") || ""
+      };
+    }
+    function addToCart(product) {
+      if (!product) return;
+      const existing = cart.find(item => item.name === product.name);
+      if (existing) existing.quantity = Math.min(10, Number(existing.quantity || 1) + 1);
+      else cart.push({ ...product, quantity: 1 });
+      saveCart();
+      const count = cart.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
+      const btn = document.getElementById("openCartButton");
+      if (btn) {
+        btn.classList.add("cart-added-pulse");
+        setTimeout(() => btn.classList.remove("cart-added-pulse"), 500);
+      }
+      showCartToast(product.name + " u shtua në shportë.");
+    }
+    function showCartToast(message) {
+      let toast = document.getElementById("rexCartToast");
+      if (!toast) {
+        toast = document.createElement("div"); toast.id = "rexCartToast";
+        toast.style.cssText = "position:fixed;z-index:10005;bottom:22px;left:50%;transform:translateX(-50%);background:#173321;border:1px solid #25d366;color:#b8f5ca;padding:12px 18px;border-radius:10px;font-size:13px;font-weight:800;box-shadow:0 8px 30px #0009;max-width:90%;text-align:center";
+        document.body.appendChild(toast);
+      }
+      toast.textContent = message; toast.style.display = "block";
+      clearTimeout(toast._hideTimer); toast._hideTimer = setTimeout(() => { toast.style.display = "none"; }, 1900);
+    }
+    function renderCart() {
+      const count = cart.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
+      cartCount.textContent = count;
+      if (!cart.length) {
+        cartContents.innerHTML = '<div class="rex-cart-empty"><strong>Shporta është bosh</strong>Shto produktet që dëshiron dhe ato do të shfaqen këtu.</div>';
+        return;
+      }
+      cartContents.innerHTML = '<div class="rex-cart-list">' + cart.map((item, index) => `
+        <div class="rex-cart-item">
+          <div><h3>${escapeCartText(item.name)}</h3><div class="rex-cart-item-price">${money(item.price)} / copë</div>
+            <div class="rex-cart-item-controls">
+              <button type="button" data-cart-action="minus" data-index="${index}" aria-label="Zvogëlo">−</button>
+              <strong>${item.quantity}</strong>
+              <button type="button" data-cart-action="plus" data-index="${index}" aria-label="Shto">＋</button>
+              <button type="button" class="rex-cart-remove" data-cart-action="remove" data-index="${index}">Hiq</button>
+            </div>
+          </div>
+          <strong>${money(item.price * item.quantity)}</strong>
+        </div>`).join("") + '</div>';
+      const total = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+      cartContents.insertAdjacentHTML("beforeend", `<div class="rex-cart-total"><span>Totali</span><strong>${money(total)}</strong></div><button type="button" class="rex-cart-checkout" id="rexCartCheckout">VAZHDO NË POROSI</button><p class="rex-cart-hint">Transporti konfirmohet gjatë kontaktit. Pagesa bëhet në dorëzim.</p>`);
+      document.getElementById("rexCartCheckout").addEventListener("click", checkoutCart);
+    }
+    function escapeCartText(value) {
+      return String(value).replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+    }
+    function openCart() { renderCart(); cartOverlay.classList.add("open"); cartOverlay.setAttribute("aria-hidden", "false"); document.body.style.overflow = "hidden"; }
+    function closeCart() { cartOverlay.classList.remove("open"); cartOverlay.setAttribute("aria-hidden", "true"); document.body.style.overflow = ""; }
+    function checkoutCart() {
+      if (!cart.length) return;
+      const total = cart.reduce((sum, item) => sum + item.price * item.quantity, 0);
+      const details = cart.map(item => `${item.name} x${item.quantity}`).join("; ");
+      cartTrigger.dataset.product = "Shporta: " + details;
+      cartTrigger.dataset.price = String(total) + "€";
+      window.__rexCartCheckoutPending = true;
+      closeCart();
+      cartTrigger.click();
+      const productName = document.getElementById("rexOrderProductName");
+      const productPrice = document.getElementById("rexOrderProductPrice");
+      if (productName) productName.textContent = "Shporta: " + details;
+      if (productPrice) productPrice.textContent = money(total);
+      const quantityInput = document.getElementById("rexOrderQuantity");
+      if (quantityInput) { quantityInput.value = "1"; quantityInput.readOnly = true; }
+      const note = document.getElementById("rexCustomerNote");
+      if (note) {
+        note.value = "Produktet: " + cart.map(item => `${item.name} x${item.quantity} (${money(item.price * item.quantity)})`).join("; ");
+      }
+    }
+    document.addEventListener("click", function (event) {
+      const addButton = event.target.closest(".add-cart-btn, #detailAddCart");
+      if (!addButton) return;
+      event.preventDefault(); event.stopPropagation();
+      let product = null;
+      if (addButton.id === "detailAddCart") {
+        const title = document.getElementById("detailTitle").textContent.trim();
+        const card = cards.find(item => item.querySelector("h3").textContent.trim() === title);
+        const button = card?.querySelector(".order-btn");
+        if (button) product = getCardProduct(button);
+      } else product = getCardProduct(addButton);
+      if (product) addToCart(product);
+      else alert("Ky produkt nuk është aktualisht në stok.");
+    }, true);
+    document.getElementById("openCartButton").addEventListener("click", openCart);
+    document.getElementById("closeCartButton").addEventListener("click", closeCart);
+    cartOverlay.addEventListener("click", event => { if (event.target === cartOverlay) closeCart(); });
+    cartContents.addEventListener("click", event => {
+      const button = event.target.closest("[data-cart-action]"); if (!button) return;
+      const index = Number(button.dataset.index); const item = cart[index]; if (!item) return;
+      if (button.dataset.cartAction === "plus") item.quantity = Math.min(10, item.quantity + 1);
+      if (button.dataset.cartAction === "minus") item.quantity = Math.max(1, item.quantity - 1);
+      if (button.dataset.cartAction === "remove") cart.splice(index, 1);
+      saveCart();
+    });
+    document.addEventListener("keydown", event => { if (event.key === "Escape" && cartOverlay.classList.contains("open")) closeCart(); });
+    window.__rexClearCartAfterOrder = function () {
+      if (!window.__rexCartCheckoutPending) return;
+      cart = []; localStorage.removeItem(cartKey); window.__rexCartCheckoutPending = false;
+      const qty = document.getElementById("rexOrderQuantity"); if (qty) qty.readOnly = false;
+      const note = document.getElementById("rexCustomerNote"); if (note) note.value = "";
+      renderCart();
+    };
+    renderCart();
+
     // Shfaq ekranin e suksesit vetëm kur storefront.js kthen statusin success.
     const feedback = document.getElementById("rexOrderFeedback");
     const successOverlay = document.getElementById("rexSuccessOverlay");
@@ -2413,6 +2634,7 @@ window.addEventListener("popstate", function () {
     const observer = new MutationObserver(function () {
       if (feedback.classList.contains("success") && feedback.textContent.trim() && !shown) {
         shown = true;
+        if (typeof window.__rexClearCartAfterOrder === "function") window.__rexClearCartAfterOrder();
         successOverlay.classList.add("show");
         successOverlay.setAttribute("aria-hidden", "false");
         successClose.focus();
