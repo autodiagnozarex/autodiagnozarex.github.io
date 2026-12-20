@@ -1320,10 +1320,129 @@ body.detail-open main > section:not(.product-detail-page) {
       .rex-order-box { padding:19px; }
     }
 
+
+
+    /* STOKU I PRODUKTEVE */
+    .stock-status {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      width: fit-content;
+      margin: 8px 0 2px;
+      padding: 5px 10px;
+      border-radius: 30px;
+      font-size: 11px;
+      line-height: 1.3;
+      font-weight: 800;
+      letter-spacing: .25px;
+      background: rgba(37, 211, 102, .09);
+      color: #72e69b;
+      border: 1px solid rgba(37, 211, 102, .25);
+    }
+    .stock-status::before {
+      content: "";
+      width: 7px;
+      height: 7px;
+      flex: 0 0 7px;
+      border-radius: 50%;
+      background: #25d366;
+      box-shadow: 0 0 8px rgba(37, 211, 102, .75);
+    }
+    .stock-status.out-of-stock {
+      color: #ff8585;
+      background: rgba(229, 9, 20, .09);
+      border-color: rgba(229, 9, 20, .3);
+    }
+    .stock-status.out-of-stock::before {
+      background: #ef4444;
+      box-shadow: 0 0 8px rgba(239, 68, 68, .65);
+    }
+    .order-btn:disabled, .detail-order:disabled {
+      opacity: .48;
+      cursor: not-allowed;
+      filter: grayscale(.7);
+    }
+    .detail-stock-status { margin: 0 0 12px; }
+
+    /* KONFIRMIMI I KUSHTEVE */
+    .rex-order-terms {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      margin: 5px 0 15px;
+      color: #ddd;
+      font-size: .84rem;
+      line-height: 1.55;
+      cursor: pointer;
+    }
+    .rex-order-terms input {
+      width: 17px;
+      height: 17px;
+      flex: 0 0 17px;
+      margin-top: 2px;
+      accent-color: #25d366;
+      cursor: pointer;
+    }
+
+    /* SUKSESI I POROSISE */
+    .rex-success-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 100000;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 22px;
+      background: rgba(0, 0, 0, .88);
+      backdrop-filter: blur(9px);
+    }
+    .rex-success-overlay.show { display: flex; animation: rexFadeIn .25s ease both; }
+    .rex-success-card {
+      width: min(430px, 100%);
+      padding: 34px 25px;
+      text-align: center;
+      background: linear-gradient(145deg, #14251a, #0c110e 75%);
+      border: 1px solid rgba(65, 220, 119, .42);
+      border-radius: 20px;
+      box-shadow: 0 0 35px rgba(37, 211, 102, .18), 0 20px 70px rgba(0,0,0,.55);
+      animation: rexSuccessPop .42s cubic-bezier(.2,.8,.2,1) both;
+    }
+    .rex-success-icon {
+      display: grid;
+      place-items: center;
+      width: 78px;
+      height: 78px;
+      margin: 0 auto 20px;
+      border: 2px solid #42df7b;
+      border-radius: 50%;
+      color: #42df7b;
+      font-size: 43px;
+      font-weight: 900;
+      box-shadow: 0 0 0 9px rgba(66, 223, 123, .08), 0 0 28px rgba(66, 223, 123, .35);
+      animation: rexCheck .55s .12s ease both;
+    }
+    .rex-success-card h2 { margin: 0 0 9px; color: #a5f3bd; font-size: 1.35rem; }
+    .rex-success-card p { color: #d1d5d2; font-size: .96rem; line-height: 1.6; }
+    .rex-success-close {
+      width: 100%;
+      margin-top: 24px;
+      padding: 13px 18px;
+      border: 0;
+      border-radius: 10px;
+      background: #25d366;
+      color: #07160c;
+      font-weight: 900;
+      cursor: pointer;
+    }
+    @keyframes rexFadeIn { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes rexSuccessPop { from { opacity: 0; transform: translateY(16px) scale(.94); } to { opacity: 1; transform: translateY(0) scale(1); } }
+    @keyframes rexCheck { from { transform: scale(.45) rotate(-25deg); opacity: 0; } to { transform: scale(1) rotate(0); opacity: 1; } }
+
   </style>
   
 </head>
-<!-- PRODUCT DETAIL PAGE -->
+<body>
+  <!-- PRODUCT DETAIL PAGE -->
 <section class="product-detail-page" id="productDetail">
   <div class="product-detail-container">
 
@@ -1348,6 +1467,8 @@ body.detail-open main > section:not(.product-detail-page) {
 
         <div class="detail-price" id="detailPrice"></div>
 
+        <div class="stock-status detail-stock-status" id="detailStockStatus" aria-live="polite"></div>
+
         <h3>Informacionet e produktit</h3>
         <ul class="product-details" id="detailFeatures"></ul>
 
@@ -1359,7 +1480,6 @@ body.detail-open main > section:not(.product-detail-page) {
 
   </div>
 </section>
-<body>
 
   <!-- HEADER -->
   <header>
@@ -1667,7 +1787,7 @@ body.detail-open main > section:not(.product-detail-page) {
           <!-- DELPHI -->
           <article class="product-card"
             data-category="multi"
-            data-search="delphi ds150e diagnostikim obd vetura makina multimarke autocom">
+            data-search="delphi ds150e diagnostikim obd vetura makina multimarke autocom" data-stock="in">
             <div class="product-image">
               <span class="product-tag">Popullor</span>
               <img src="images/delphi.jpg"
@@ -1676,6 +1796,7 @@ body.detail-open main > section:not(.product-detail-page) {
 
             <div class="product-content">
               <div class="product-category">Multimarkë</div>
+              <div class="stock-status" aria-live="polite"></div>
               <h3>Delphi DS150E</h3>
               <p class="product-description">
                 Pajisje diagnostikuese për shumë marka veturash.
@@ -1697,7 +1818,7 @@ body.detail-open main > section:not(.product-detail-page) {
           <!-- BMW ENET -->
           <article class="product-card"
             data-category="bmw"
-            data-search="bmw enet ethernet kabllo bmw mini coding kodim ista esys bimercode">
+            data-search="bmw enet ethernet kabllo bmw mini coding kodim ista esys bimercode" data-stock="in">
             <div class="product-image">
               <span class="product-tag">BMW / MINI</span>
               <img src="images/bmw-enet.png"
@@ -1706,6 +1827,7 @@ body.detail-open main > section:not(.product-detail-page) {
 
             <div class="product-content">
               <div class="product-category">BMW / MINI</div>
+              <div class="stock-status" aria-live="polite"></div>
               <h3>BMW ENET</h3>
               <p class="product-description">
                 Kabllo Ethernet për lidhje me automjete BMW të mbështetura.
@@ -1727,7 +1849,7 @@ body.detail-open main > section:not(.product-detail-page) {
           <!-- VAG KKL -->
           <article class="product-card"
             data-category="vag"
-            data-search="vag kkl volkswagen audi seat skoda kabllo vcds lite">
+            data-search="vag kkl volkswagen audi seat skoda kabllo vcds lite" data-stock="in">
             <div class="product-image">
               <span class="product-tag">VAG</span>
               <img src="images/vag-kkl.png"
@@ -1736,6 +1858,7 @@ body.detail-open main > section:not(.product-detail-page) {
 
             <div class="product-content">
               <div class="product-category">VW / Audi / SEAT / Škoda</div>
+              <div class="stock-status" aria-live="polite"></div>
               <h3>VAG-KKL</h3>
               <p class="product-description">
                 Kabllo diagnostikuese për automjete dhe sisteme të caktuara VAG.
@@ -1757,7 +1880,7 @@ body.detail-open main > section:not(.product-detail-page) {
           <!-- HEX V2 -->
           <article class="product-card"
             data-category="vag"
-            data-search="hex v2 volkswagen audi seat skoda diagnostikim vcds">
+            data-search="hex v2 volkswagen audi seat skoda diagnostikim vcds" data-stock="in">
             <div class="product-image">
               <span class="product-tag">VAG</span>
               <img src="images/hex-v2.png"
@@ -1766,6 +1889,7 @@ body.detail-open main > section:not(.product-detail-page) {
 
             <div class="product-content">
               <div class="product-category">VW / Audi / SEAT / Škoda</div>
+              <div class="stock-status" aria-live="polite"></div>
               <h3>HEX-V2</h3>
               <p class="product-description">
                 Ndërfaqe diagnostikuese për automjete VAG të mbështetura.
@@ -2091,6 +2215,13 @@ function openProductDetail(card) {
   document.getElementById("detailPrice").textContent =
     productPrice;
 
+  const isInStock = card.dataset.stock !== "out";
+  const detailStock = document.getElementById("detailStockStatus");
+  detailStock.textContent = isInStock ? "In stock" : "Out of stock";
+  detailStock.classList.toggle("out-of-stock", !isInStock);
+  detailOrderButton.disabled = !isInStock;
+  detailOrderButton.textContent = isInStock ? "💬 Porosit tani" : "Out of stock";
+
   document.getElementById("detailCategory").textContent =
     category ? category.textContent : "Diagnostikë";
 
@@ -2208,6 +2339,10 @@ window.addEventListener("popstate", function () {
             <input id="rexCustomerNote" name="note" maxlength="300" placeholder="Shënim për porosinë">
           </div>
         </div>
+        <label class="rex-order-terms" for="rexOrderTerms">
+          <input id="rexOrderTerms" name="terms_accepted" type="checkbox" required>
+          <span>Pajtohem me kushtet e porosisë dhe konfirmoj se të dhënat e dhëna janë të sakta.</span>
+        </label>
         <button class="rex-order-submit" id="rexOrderSubmit" type="submit">KONFIRMO POROSINË</button>
         <p class="rex-order-note">Pagesa bëhet në dorëzim, kur ta pranosh pakon. Të dhënat përdoren vetëm për përpunimin e porosisë.</p>
         <div class="rex-order-feedback" id="rexOrderFeedback" role="status"></div>
@@ -2215,9 +2350,87 @@ window.addEventListener("popstate", function () {
     </div>
   </div>
 
+  <!-- SUKSESI I POROSISE -->
+  <div class="rex-success-overlay" id="rexSuccessOverlay" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="rexSuccessTitle">
+    <div class="rex-success-card">
+      <div class="rex-success-icon" aria-hidden="true">✓</div>
+      <h2 id="rexSuccessTitle">Porosia juaj u regjistrua me sukses!</h2>
+      <p>Do të kontaktoheni për konfirmim.</p>
+      <button class="rex-success-close" id="rexSuccessClose" type="button">VAZHDO</button>
+    </div>
+  </div>
+
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="supabase-config.js"></script>
   <script src="storefront.js"></script>
+  <script>
+  (function () {
+    // Ndrysho data-stock="in" ne "out" te kartela per produktet qe nuk jane ne stok.
+    const cards = Array.from(document.querySelectorAll(".product-card"));
+    function refreshStock() {
+      cards.forEach(function (card) {
+        const inStock = card.dataset.stock !== "out";
+        const status = card.querySelector(".stock-status");
+        const button = card.querySelector(".order-btn");
+        if (status) {
+          status.textContent = inStock ? "In stock" : "Out of stock";
+          status.classList.toggle("out-of-stock", !inStock);
+        }
+        if (button) {
+          button.disabled = !inStock;
+          button.setAttribute("aria-label", inStock ? "Porosit produktin" : "Produkti nuk eshte ne stok");
+        }
+      });
+    }
+    refreshStock();
+
+    // Blloko çdo përpjekje porosie për produktet jashtë stokut.
+    document.addEventListener("click", function (event) {
+      const orderButton = event.target.closest(".order-btn, #detailOrder");
+      if (!orderButton) return;
+      let card = orderButton.closest(".product-card");
+      if (!card && orderButton.id === "detailOrder") {
+        const title = document.getElementById("detailTitle").textContent.trim();
+        card = cards.find(function (item) {
+          const btn = item.querySelector(".order-btn");
+          return btn && btn.dataset.product === (window.__rexDetailProductName || btn.dataset.product) &&
+            item.querySelector("h3").textContent.trim() === title;
+        });
+        if (!card) card = cards.find(function (item) { return item.querySelector("h3").textContent.trim() === title; });
+      }
+      if (card && card.dataset.stock === "out") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        alert("Ky produkt nuk është aktualisht në stok.");
+      }
+    }, true);
+
+    // Shfaq ekranin e suksesit vetëm kur storefront.js kthen statusin success.
+    const feedback = document.getElementById("rexOrderFeedback");
+    const successOverlay = document.getElementById("rexSuccessOverlay");
+    const successClose = document.getElementById("rexSuccessClose");
+    let shown = false;
+    const observer = new MutationObserver(function () {
+      if (feedback.classList.contains("success") && feedback.textContent.trim() && !shown) {
+        shown = true;
+        successOverlay.classList.add("show");
+        successOverlay.setAttribute("aria-hidden", "false");
+        successClose.focus();
+      }
+      if (!feedback.classList.contains("success")) shown = false;
+    });
+    observer.observe(feedback, { attributes: true, childList: true, characterData: true, subtree: true });
+    successClose.addEventListener("click", function () {
+      successOverlay.classList.remove("show");
+      successOverlay.setAttribute("aria-hidden", "true");
+      document.getElementById("rexOrderClose").click();
+    });
+    successOverlay.addEventListener("click", function (event) {
+      if (event.target === successOverlay) successClose.click();
+    });
+  })();
+  </script>
+
 
 </body>
 </html>
