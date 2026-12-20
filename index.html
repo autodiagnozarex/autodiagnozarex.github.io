@@ -1507,46 +1507,6 @@ body.detail-open main > section:not(.product-detail-page) {
   
 </head>
 <body>
-  <!-- PRODUCT DETAIL PAGE -->
-<section class="product-detail-page" id="productDetail">
-  <div class="product-detail-container">
-
-    <button type="button" class="btn btn-outline detail-back" id="detailBack">
-      ← Kthehu te produktet
-    </button>
-
-    <div class="detail-layout">
-      <div class="detail-image-box">
-        <img id="detailImage" src="images/delphi.jpg"
-             alt="Produkt diagnostikues">
-      </div>
-
-      <div class="detail-info">
-        <div class="product-category" id="detailCategory">
-          Diagnostikë
-        </div>
-
-        <h1 id="detailTitle">Emri i produktit</h1>
-
-        <p class="detail-description" id="detailDescription"></p>
-
-        <div class="detail-price" id="detailPrice"></div>
-
-        <div class="stock-status detail-stock-status" id="detailStockStatus" aria-live="polite"></div>
-
-        <h3>Informacionet e produktit</h3>
-        <ul class="product-details" id="detailFeatures"></ul>
-
-        <div class="detail-actions">
-          <button type="button" class="detail-order" id="detailOrder">BUY NOW</button>
-          <button type="button" class="detail-add-cart" id="detailAddCart">＋ ADD TO CART</button>
-        </div>
-      </div>
-    </div>
-
-  </div>
-</section>
-
   <!-- HEADER -->
   <header>
     <div class="container navbar">
@@ -1590,6 +1550,48 @@ body.detail-open main > section:not(.product-detail-page) {
 
     </div>
   </header>
+
+
+  <!-- PRODUCT DETAIL PAGE -->
+<section class="product-detail-page" id="productDetail">
+  <div class="product-detail-container">
+
+    <button type="button" class="btn btn-outline detail-back" id="detailBack">
+      ← Kthehu te produktet
+    </button>
+
+    <div class="detail-layout">
+      <div class="detail-image-box">
+        <img id="detailImage" src="images/delphi.jpg"
+             alt="Produkt diagnostikues">
+      </div>
+
+      <div class="detail-info">
+        <div class="product-category" id="detailCategory">
+          Diagnostikë
+        </div>
+
+        <h1 id="detailTitle">Emri i produktit</h1>
+
+        <p class="detail-description" id="detailDescription"></p>
+
+        <div class="detail-price" id="detailPrice"></div>
+
+        <div class="stock-status detail-stock-status" id="detailStockStatus" aria-live="polite"></div>
+
+        <h3>Informacionet e produktit</h3>
+        <ul class="product-details" id="detailFeatures"></ul>
+
+        <div class="detail-actions">
+          <button type="button" class="detail-order" id="detailOrder">BUY NOW</button>
+          <button type="button" class="detail-add-cart" id="detailAddCart">＋ ADD TO CART</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</section>
+
 
   <main>
 
@@ -2496,10 +2498,10 @@ window.addEventListener("popstate", function () {
     }, true);
 
     // Shporta ruhet në pajisjen e klientit dhe përdor të njëjtin formular ekzistues të porosisë.
+    // Shporta nis bosh sa herë që hapet ose rifreskohet faqja.
     const cartKey = "rex_store_cart_v1";
+    localStorage.removeItem(cartKey);
     let cart = [];
-    try { cart = JSON.parse(localStorage.getItem(cartKey) || "[]"); } catch (_) { cart = []; }
-    if (!Array.isArray(cart)) cart = [];
     const cartOverlay = document.getElementById("rexCartOverlay");
     const cartContents = document.getElementById("rexCartContents");
     const cartCount = document.getElementById("cartCount");
@@ -2507,7 +2509,7 @@ window.addEventListener("popstate", function () {
     const money = value => Number(value || 0).toLocaleString("en-US", { maximumFractionDigits: 2 }) + "€";
     const priceValue = value => Number(String(value || "").replace(/[^0-9.,]/g, "").replace(",", ".")) || 0;
     function saveCart() {
-      localStorage.setItem(cartKey, JSON.stringify(cart));
+      // Mos e ruajmë shportën në storage: refresh = shportë bosh.
       renderCart();
     }
     function getCardProduct(button) {
@@ -2619,7 +2621,7 @@ window.addEventListener("popstate", function () {
     document.addEventListener("keydown", event => { if (event.key === "Escape" && cartOverlay.classList.contains("open")) closeCart(); });
     window.__rexClearCartAfterOrder = function () {
       if (!window.__rexCartCheckoutPending) return;
-      cart = []; localStorage.removeItem(cartKey); window.__rexCartCheckoutPending = false;
+      cart = []; window.__rexCartCheckoutPending = false;
       const qty = document.getElementById("rexOrderQuantity"); if (qty) qty.readOnly = false;
       const note = document.getElementById("rexCustomerNote"); if (note) note.value = "";
       renderCart();
