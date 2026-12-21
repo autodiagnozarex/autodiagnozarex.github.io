@@ -1,88 +1,1267 @@
 (function () {
+  "use strict";
+
   const cfg = window.REX_SUPABASE_CONFIG || {};
-  const configured = cfg.url && cfg.anonKey && !cfg.url.includes("PASTE_") && !cfg.anonKey.includes("PASTE_");
+  const configured = cfg.url && cfg.anonKey &&
+    !cfg.url.includes("PASTE_") &&
+    !cfg.anonKey.includes("PASTE_");
+
   const loginCard = document.getElementById("loginCard");
   const dashboard = document.getElementById("dashboard");
   const loginError = document.getElementById("loginError");
+
   if (!configured || !window.supabase) {
     loginError.textContent = "Konfiguro fillimisht supabase-config.js.";
     return;
   }
-  const db = window.supabase.createClient(cfg.url, cfg.anonKey);
+
+  const db = window.supabase.createClient(cfg.url, cfg.anonKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false
+    }
+  });
+
   let allOrders = [];
+  let allProducts = [];
+  let busy = false;
+  let realtimeChannel = null;
+  let serviceWorkerRegistration = null;
+
+  const READ_NOTIFICATIONS_KEY = "rex_admin_read_notifications";
+
+  // REX ADMIN PUSH - VAPID PUBLIC KEY
+  const VAPID_PUBLIC_KEY =
+    "BLFgqF57hkkvaXvpWyDYxC0eAfYXQpPAiItITKS_9OFHXczWxDzOCfVEBx9EU3RbTETsO3vQEAKXkx-_cf6lmB0";
+
+  const statuses = [
+    "new",
+    "confirmed",
+    "shipped",
+    "delivered",
+    "cancelled"
+  ];
+
+  const productNames = {
+    "delphi-ds150e": "Delphi DS150E",
+    "bmw-enet": "BMW ENET",
+    "vag-kkl": "VAG-KKL",
+    "vcds-hex-v2": "VCDS HEX-V2"
+  };
+
+  const pageInfo = {
+    dashboardPage: {
+      title: "Dashboard",
+      description: "Përmbledhja e aktivitetit të dyqanit."
+    },
+    ordersPage: {
+      title: "Porositë",
+      description: "Shikoni dhe menaxhoni porositë e klientëve."
+    },
+    notificationsPage: {
+      title: "Notifikacionet",
+      description: "Njoftimet për porositë e klientëve."
+    },
+    stockPage: {
+      title: "Produktet dhe stoku",
+      description: "Menaxhoni disponueshmërinë e produkteve."
+    }
+  };
+
+  // ==========================================
+  // HELPERS
+  // ==========================================
 
   function escapeHtml(value) {
-    return String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+    return String(value ?? "").replace(/[&<>"']/g, ch => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;"
+    }[ch]));
   }
+
   function statusLabel(status) {
-    return ({new:"E re",confirmed:"E konfirmuar",shipped:"E dërguar",delivered:"E dorëzuar",cancelled:"E anuluar"})[status] || status;
+    return {
+      new: "E re",
+      confirmed: "E konfirmuar",
+      shipped: "Në transport",
+      delivered: "E dorëzuar",
+      cancelled: "E anuluar"
+    }[status] || status;
   }
+
+  function statusColor(status) {
+    return {
+      new: "#e0a52a",
+      confirmed: "#4199ed",
+      shipped: "#a879ed",
+      delivered: "#38bd70",
+      cancelled: "#e05252"
+    }[status] || "#999";
+  }
+
   function formatDate(value) {
-    return new Date(value).toLocaleString("sq-AL", {dateStyle:"medium",timeStyle:"short"});
+    if (!value) return "—";
+
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "—";
+
+    const day = String(date.getDate()).padStart(2, "0");
+    const month = String(date.getMonth() + 1).padStart(2, "0");
+    const year = date.getFullYear();
+    const hours = String(date.getHours()).padStart(2, "0");
+    const minutes = String(date.getMinutes()).padStart(2, "0");
+
+    return `${day}.${month}.${year} · ${hours}:${minutes}`;
   }
-  function render() {
-    const query = document.getElementById("searchOrders").value.toLowerCase().trim();
-    const status = document.getElementById("filterStatus").value;
-    const filtered = allOrders.filter(o => {
-      const text = [o.customer_name,o.phone,o.city,o.address,o.product_name].join(" ").toLowerCase();
-      return (!query || text.includes(query)) && (status === "all" || o.status === status);
+
+  function serialNumber(order) {
+    if (/^\d+$/.test(String(order.id))) {
+      return String(order.id).padStart(4, "0");
+    }
+    return String(order.id);
+  }
+
+  function showMessage(message, isError = false) {
+    let box = document.getElementById("adminMessage");
+
+    if (!box) {
+      box = document.createElement("div");
+      box.id = "adminMessage";
+      box.style.cssText =
+        "padding:12px;margin-bottom:15px;border-radius:9px;font-weight:600;";
+
+      const main = document.querySelector(".main");
+
+      if (!main) return;
+      main.prepend(box);
+    }
+
+    box.style.background = isError ? "#381719" : "#153321";
+    box.style.color = isError ? "#ff9999" : "#91e6ae";
+    box.textContent = message;
+
+    clearTimeout(box._timer);
+    box._timer = setTimeout(() => box.remove(), 4500);
+  }
+
+  // ==========================================
+  // PWA SERVICE WORKER
+  // ==========================================
+
+  async function registerServiceWorker() {
+    const status = document.getElementById("notificationPermission");
+
+    if (!("serviceWorker" in navigator)) {
+      if (status) {
+        status.textContent = "Service Worker nuk mbështetet në këtë browser.";
+      }
+      return null;
+    }
+
+    if (!window.isSecureContext) {
+      if (status) {
+        status.textContent = "Paneli duhet të hapet përmes HTTPS.";
+      }
+      return null;
+    }
+
+    try {
+      serviceWorkerRegistration =
+        await navigator.serviceWorker.register("/service-worker.js", {
+          scope: "/"
+        });
+
+      await navigator.serviceWorker.ready;
+
+      console.log("REX ADMIN: Service Worker aktiv.");
+
+      return serviceWorkerRegistration;
+    } catch (error) {
+      console.error("REX Service Worker error:", error);
+
+      if (status) {
+        status.textContent = "Service Worker nuk u aktivizua.";
+      }
+
+      return null;
+    }
+  }
+
+  // ==========================================
+  // PUSH SUBSCRIPTION
+  // ==========================================
+
+  function urlBase64ToUint8Array(base64String) {
+    const padding = "=".repeat((4 - base64String.length % 4) % 4);
+
+    const base64 = (base64String + padding)
+      .replace(/-/g, "+")
+      .replace(/_/g, "/");
+
+    const rawData = window.atob(base64);
+
+    return Uint8Array.from(rawData, char => char.charCodeAt(0));
+  }
+
+  async function subscribeToPush() {
+    const status = document.getElementById("notificationPermission");
+
+    if (!("Notification" in window) ||
+        !("PushManager" in window) ||
+        !("serviceWorker" in navigator)) {
+      showMessage("Ky browser nuk mbështet Push Notifications.", true);
+      return;
+    }
+
+    if (!VAPID_PUBLIC_KEY) {
+      showMessage("VAPID nuk është konfiguruar.", true);
+      return;
+    }
+
+    try {
+      const registration =
+        serviceWorkerRegistration || await registerServiceWorker();
+
+      if (!registration) {
+        throw new Error("Service Worker nuk është aktiv.");
+      }
+
+      const permission = await Notification.requestPermission();
+
+      if (permission !== "granted") {
+        updateNotificationPermissionText();
+        showMessage("Leja për njoftime nuk u dha.", true);
+        return;
+      }
+
+      let subscription = await registration.pushManager.getSubscription();
+
+      if (!subscription) {
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
+        });
+      }
+
+      const subscriptionData = subscription.toJSON();
+
+      if (!subscriptionData.endpoint ||
+          !subscriptionData.keys?.p256dh ||
+          !subscriptionData.keys?.auth) {
+        throw new Error("Të dhënat e abonimit janë të paplota.");
+      }
+
+      // Kontrollo përdoruesin e kyçur
+      const {
+        data: { user },
+        error: userError
+      } = await db.auth.getUser();
+
+      if (userError || !user) {
+        throw new Error("Nuk u gjet përdoruesi i kyçur.");
+      }
+
+      // Kontrollo nëse pajisja është regjistruar më parë
+      const { data: existing, error: lookupError } = await db
+        .from("push_subscriptions")
+        .select("id")
+        .eq("endpoint", subscriptionData.endpoint)
+        .maybeSingle();
+
+      if (lookupError) {
+        throw lookupError;
+      }
+
+      // Ruaje abonimin në Supabase
+      if (!existing) {
+        const { error: insertError } = await db
+          .from("push_subscriptions")
+          .insert({
+            user_id: user.id,
+            endpoint: subscriptionData.endpoint,
+            p256dh: subscriptionData.keys.p256dh,
+            auth: subscriptionData.keys.auth
+          });
+
+        if (insertError) {
+          throw insertError;
+        }
+      }
+
+      if (status) {
+        status.textContent =
+          "Njoftimet Push janë aktivizuar me sukses!";
+      }
+
+      showMessage("iPhone u lidh me sukses me REX ADMIN!");
+
+      console.log("REX PUSH: Subscription saved in Supabase.");
+
+    } catch (error) {
+      console.error("REX push subscription error:", error);
+
+      showMessage(
+        "Gabim gjatë aktivizimit: " + error.message,
+        true
+      );
+    }
+  }
+
+  // ==========================================
+  // NOTIFICATION STORAGE
+  // ==========================================
+
+  function getReadNotifications() {
+    try {
+      const saved = JSON.parse(
+        localStorage.getItem(READ_NOTIFICATIONS_KEY) || "[]"
+      );
+
+      return Array.isArray(saved) ? saved.map(String) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveReadNotifications(ids) {
+    localStorage.setItem(
+      READ_NOTIFICATIONS_KEY,
+      JSON.stringify([...new Set(ids.map(String))])
+    );
+  }
+
+  function isNotificationRead(id) {
+    return getReadNotifications().includes(String(id));
+  }
+
+  function markNotificationRead(id) {
+    const read = getReadNotifications();
+
+    if (!read.includes(String(id))) {
+      read.push(String(id));
+      saveReadNotifications(read);
+    }
+
+    updateNotificationBadge();
+    renderNotifications();
+  }
+
+  function updateNotificationBadge() {
+    const badge = document.getElementById("notificationBadge");
+    if (!badge) return;
+
+    const unread = allOrders.filter(order =>
+      !isNotificationRead(order.id)
+    ).length;
+
+    badge.textContent = unread > 99 ? "99+" : String(unread);
+    badge.style.display = unread > 0 ? "inline-block" : "none";
+  }
+
+  function renderNotifications() {
+    const list = document.getElementById("notificationsList");
+    if (!list) return;
+
+    const sorted = [...allOrders].sort(
+      (a, b) => new Date(b.created_at) - new Date(a.created_at)
+    );
+
+    if (!sorted.length) {
+      list.innerHTML =
+        '<div class="empty-message">Ende nuk ka njoftime.</div>';
+      return;
+    }
+
+    list.innerHTML = sorted.map(order => {
+      const read = isNotificationRead(order.id);
+
+      return `
+        <article class="notification-card ${read ? "" : "unread"}">
+          <div class="notification-top">
+            <div>
+              <strong>
+                ${read ? "Porosi" : "🔴 Porosi e re"}
+                #${escapeHtml(serialNumber(order))}
+              </strong>
+
+              ${read ? "" : `
+                <div class="notification-dot">
+                  E PALExUAR
+                </div>
+              `}
+            </div>
+
+            <span class="muted">
+              ${formatDate(order.created_at)}
+            </span>
+          </div>
+
+          <p style="margin:12px 0 5px;">
+            <b>${escapeHtml(order.customer_name)}</b>
+            ka porositur:
+            <b>${escapeHtml(order.product_name)}</b>
+          </p>
+
+          <p class="muted" style="margin:0;">
+            ${escapeHtml(order.phone)} ·
+            ${escapeHtml(order.city)} ·
+            ${order.total_price == null
+              ? "—"
+              : Number(order.total_price).toFixed(2) + " €"}
+          </p>
+
+          <div class="notification-actions">
+            <button
+              type="button"
+              data-open-order="${escapeHtml(order.id)}">
+              Shiko porosinë
+            </button>
+
+            ${read ? "" : `
+              <button
+                type="button"
+                data-read-notification="${escapeHtml(order.id)}">
+                Shëno si të lexuar
+              </button>
+            `}
+          </div>
+        </article>
+      `;
+    }).join("");
+
+    list.querySelectorAll("[data-read-notification]").forEach(button => {
+      button.addEventListener("click", () => {
+        markNotificationRead(button.dataset.readNotification);
+      });
     });
+
+    list.querySelectorAll("[data-open-order]").forEach(button => {
+      button.addEventListener("click", () => {
+        markNotificationRead(button.dataset.openOrder);
+        openPage("ordersPage");
+      });
+    });
+  }
+
+  function markAllNotificationsRead() {
+    saveReadNotifications(allOrders.map(order => order.id));
+
+    updateNotificationBadge();
+    renderNotifications();
+
+    showMessage("Të gjitha njoftimet u shënuan si të lexuara.");
+  }
+
+  // ==========================================
+  // BROWSER NOTIFICATIONS
+  // ==========================================
+
+  function updateNotificationPermissionText() {
+    const status = document.getElementById("notificationPermission");
+    if (!status) return;
+
+    if (!("Notification" in window)) {
+      status.textContent = "Browser-i nuk i mbështet njoftimet.";
+      return;
+    }
+
+    if (Notification.permission === "granted") {
+      status.textContent =
+        "Leja për njoftime është aktivizuar.";
+    } else if (Notification.permission === "denied") {
+      status.textContent =
+        "Njoftimet janë bllokuar në cilësimet e browser-it.";
+    } else {
+      status.textContent =
+        "Njoftimet e browser-it nuk janë aktivizuar.";
+    }
+  }
+
+  async function enableBrowserNotifications() {
+    if (!("Notification" in window)) {
+      showMessage("Browser-i nuk i mbështet njoftimet.", true);
+      return;
+    }
+
+    const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    const isStandalone =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      window.navigator.standalone === true;
+
+    if (isIOS && !isStandalone) {
+      showMessage(
+        "Shto REX ADMIN në Home Screen dhe hape aplikacionin prej aty.",
+        true
+      );
+      return;
+    }
+
+    await subscribeToPush();
+    updateNotificationPermissionText();
+  }
+
+  async function sendBrowserNotification(order) {
+    if (!("Notification" in window)) return;
+    if (Notification.permission !== "granted") return;
+
+    try {
+      const registration =
+        serviceWorkerRegistration || await registerServiceWorker();
+
+      if (registration) {
+        await registration.showNotification(
+          "AUTODIAGNOZA.REX - Porosi e re",
+          {
+            body:
+              `${order.customer_name || "Klient i ri"} · ` +
+              `${order.product_name || "Produkt i ri"}`,
+            icon: "/images/rex-logo.png",
+            badge: "/images/rex-logo.png",
+            tag: "rex-order-" + order.id,
+            data: {
+              url: "/admin.html"
+            }
+          }
+        );
+      }
+    } catch (error) {
+      console.warn("Browser notification error:", error);
+    }
+  }
+
+  // ==========================================
+  // NAVIGATION
+  // ==========================================
+
+  function openPage(pageId) {
+    if (!pageInfo[pageId]) return;
+
+    document.querySelectorAll(".admin-page").forEach(page => {
+      page.classList.toggle("hidden", page.id !== pageId);
+    });
+
+    document.querySelectorAll(".nav-item").forEach(button => {
+      button.classList.toggle(
+        "active",
+        button.dataset.page === pageId
+      );
+    });
+
+    document.getElementById("pageTitle").textContent =
+      pageInfo[pageId].title;
+
+    document.getElementById("pageDescription").textContent =
+      pageInfo[pageId].description;
+
+    if (pageId === "ordersPage") renderOrders();
+    if (pageId === "dashboardPage") renderRecentOrders();
+    if (pageId === "stockPage") renderStock();
+    if (pageId === "notificationsPage") renderNotifications();
+  }
+
+  document.querySelectorAll(".nav-item[data-page]").forEach(button => {
+    button.addEventListener("click", () => {
+      openPage(button.dataset.page);
+    });
+  });
+
+  // ==========================================
+  // ORDER FILTERS
+  // ==========================================
+
+  function setupYearFilter() {
+    const yearSelect = document.getElementById("filterYear");
+    const selected = yearSelect.value;
+
+    const years = [...new Set(
+      allOrders
+        .map(order => new Date(order.created_at).getFullYear())
+        .filter(year => Number.isFinite(year))
+    )].sort((a, b) => b - a);
+
+    yearSelect.innerHTML =
+      '<option value="all">Të gjitha vitet</option>' +
+      years.map(year =>
+        `<option value="${year}">${year}</option>`
+      ).join("");
+
+    if (years.includes(Number(selected))) {
+      yearSelect.value = selected;
+    }
+  }
+
+  function getFilteredOrders() {
+    const query = document.getElementById("searchOrders").value
+      .toLowerCase().trim();
+
+    const selectedStatus = document.getElementById("filterStatus").value;
+    const selectedMonth = document.getElementById("filterMonth").value;
+    const selectedYear = document.getElementById("filterYear").value;
+
+    return [...allOrders].filter(order => {
+      const searchable = [
+        order.customer_name,
+        order.phone,
+        order.city,
+        order.address,
+        order.product_name,
+        order.note
+      ].join(" ").toLowerCase();
+
+      const date = new Date(order.created_at);
+
+      const matchesQuery = !query || searchable.includes(query);
+      const matchesStatus =
+        selectedStatus === "all" || order.status === selectedStatus;
+      const matchesMonth =
+        selectedMonth === "all" ||
+        date.getMonth() === Number(selectedMonth);
+      const matchesYear =
+        selectedYear === "all" ||
+        date.getFullYear() === Number(selectedYear);
+
+      return matchesQuery && matchesStatus && matchesMonth && matchesYear;
+    });
+  }
+
+  // ==========================================
+  // STATISTICS
+  // ==========================================
+
+  function updateStats() {
     document.getElementById("totalCount").textContent = allOrders.length;
-    document.getElementById("newCount").textContent = allOrders.filter(o=>o.status==="new").length;
-    document.getElementById("shippedCount").textContent = allOrders.filter(o=>o.status==="shipped").length;
-    document.getElementById("deliveredCount").textContent = allOrders.filter(o=>o.status==="delivered").length;
-    const list = document.getElementById("ordersList");
-    if (!filtered.length) { list.innerHTML = '<p class="muted">Nuk ka porosi për këtë filtër.</p>'; return; }
-    list.innerHTML = filtered.map(o => `
-      <article class="order">
-        <div class="order-head"><div><h3>#${o.id} · ${escapeHtml(o.product_name)}</h3><span class="muted">${escapeHtml(formatDate(o.created_at))}</span></div>
-          <strong>${o.total_price == null ? "—" : Number(o.total_price).toFixed(2)+" €"}</strong></div>
-        <div class="details">
-          <div><b>Klienti:</b> ${escapeHtml(o.customer_name)}</div><div><b>Telefoni:</b> ${escapeHtml(o.phone)}</div>
-          <div><b>Qyteti:</b> ${escapeHtml(o.city)}</div><div><b>Adresa:</b> ${escapeHtml(o.address)}</div>
-          <div><b>Sasia:</b> ${escapeHtml(o.quantity)}</div><div><b>Pagesa:</b> Pagesë në dorëzim</div>
-          ${o.note ? `<div><b>Shënim:</b> ${escapeHtml(o.note)}</div>` : ""}
+
+    document.getElementById("newCount").textContent =
+      allOrders.filter(order => order.status === "new").length;
+
+    document.getElementById("shippedCount").textContent =
+      allOrders.filter(order => order.status === "shipped").length;
+
+    document.getElementById("deliveredCount").textContent =
+      allOrders.filter(order => order.status === "delivered").length;
+  }
+
+  // ==========================================
+  // ORDER CARD
+  // ==========================================
+
+  function orderCard(order) {
+    const id = escapeHtml(order.id);
+    const color = statusColor(order.status);
+
+    return `
+      <article style="
+        border:1px solid #303030;
+        border-radius:12px;
+        padding:17px;
+        margin:13px 0;
+        background:#101010;
+      ">
+        <div style="
+          display:flex;
+          justify-content:space-between;
+          align-items:flex-start;
+          gap:12px;
+          flex-wrap:wrap;
+        ">
+          <div>
+            <h3 style="margin:0 0 5px;font-size:17px;">
+              #${escapeHtml(serialNumber(order))} ·
+              ${escapeHtml(order.product_name)}
+            </h3>
+
+            <div style="color:#aaa;font-size:12px;">
+              ${formatDate(order.created_at)}
+            </div>
+
+            <div style="
+              display:inline-block;
+              margin-top:9px;
+              padding:5px 10px;
+              border-radius:20px;
+              background:${color}20;
+              color:${color};
+              font-size:12px;
+              font-weight:bold;
+            ">
+              ${escapeHtml(statusLabel(order.status))}
+            </div>
+          </div>
+
+          <strong style="font-size:19px;">
+            ${order.total_price == null
+              ? "—"
+              : Number(order.total_price).toFixed(2) + " €"}
+          </strong>
         </div>
-        <label for="status-${o.id}" class="muted">Statusi i porosisë</label>
-        <select class="status" id="status-${o.id}" data-id="${o.id}">
-          ${["new","confirmed","shipped","delivered","cancelled"].map(s=>`<option value="${s}" ${o.status===s?"selected":""}>${statusLabel(s)}</option>`).join("")}
-        </select>
-      </article>`).join("");
-    list.querySelectorAll("select[data-id]").forEach(sel => sel.addEventListener("change", () => updateStatus(sel.dataset.id, sel.value)));
+
+        <div style="
+          display:grid;
+          grid-template-columns:repeat(auto-fit,minmax(190px,1fr));
+          gap:12px;
+          margin:18px 0;
+          color:#ddd;
+        ">
+          <div><b>Klienti:</b><br>${escapeHtml(order.customer_name)}</div>
+          <div><b>Telefoni:</b><br>${escapeHtml(order.phone)}</div>
+          <div><b>Qyteti:</b><br>${escapeHtml(order.city)}</div>
+          <div><b>Adresa:</b><br>${escapeHtml(order.address)}</div>
+          <div><b>Sasia:</b><br>${escapeHtml(order.quantity)}</div>
+          <div><b>Pagesa:</b><br>Pagesë në dorëzim</div>
+
+          ${order.note ? `
+            <div style="grid-column:1/-1;">
+              <b>Shënim i klientit:</b><br>
+              ${escapeHtml(order.note)}
+            </div>
+          ` : ""}
+        </div>
+
+        <div style="
+          display:flex;
+          align-items:flex-end;
+          gap:12px;
+          flex-wrap:wrap;
+          border-top:1px solid #303030;
+          padding-top:14px;
+        ">
+          <div style="flex:1;min-width:180px;">
+            <label style="display:block;margin:0 0 6px;color:#aaa;font-size:12px;">
+              Ndrysho statusin
+            </label>
+
+            <select data-status-id="${id}" style="width:100%;max-width:260px;">
+              ${statuses.map(status => `
+                <option value="${status}"
+                  ${order.status === status ? "selected" : ""}>
+                  ${statusLabel(status)}
+                </option>
+              `).join("")}
+            </select>
+          </div>
+
+          <button type="button" data-delete-id="${id}" style="
+            background:#3a1517;
+            color:#ff8c8c;
+            border:1px solid #652529;
+            border-radius:8px;
+            padding:11px 15px;
+            font-weight:bold;
+          ">
+            🗑 Fshi porosinë
+          </button>
+        </div>
+      </article>
+    `;
   }
-  async function loadOrders() {
-    document.getElementById("ordersList").innerHTML = '<p class="muted">Duke ngarkuar...</p>';
-    const {data,error} = await db.from("orders").select("*").order("created_at",{ascending:false});
-    if (error) { document.getElementById("ordersList").innerHTML = '<p class="error">Nuk u ngarkuan porositë. Kontrollo politikat e bazës së të dhënave.</p>'; return; }
-    allOrders = data || [];
-    render();
+
+  // ==========================================
+  // DASHBOARD - RECENT ORDERS
+  // ==========================================
+
+  function renderRecentOrders() {
+    const page = document.getElementById("dashboardPage");
+    if (!page) return;
+
+    let recentBox = document.getElementById("recentOrders");
+
+    if (!recentBox) {
+      recentBox = document.createElement("section");
+      recentBox.id = "recentOrders";
+      recentBox.className = "section-card";
+      recentBox.style.marginTop = "20px";
+      page.appendChild(recentBox);
+    }
+
+    const recent = [...allOrders]
+      .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+      .slice(0, 5);
+
+    recentBox.innerHTML = `
+      <div class="section-heading">
+        <h3>▤ Porositë e fundit</h3>
+        <button type="button" id="seeAllOrders" class="refresh">
+          Shiko të gjitha →
+        </button>
+      </div>
+
+      ${recent.length
+        ? recent.map(order => orderCard(order)).join("")
+        : '<div class="empty-message">Ende nuk ka porosi.</div>'
+      }
+    `;
+
+    document.getElementById("seeAllOrders").addEventListener(
+      "click",
+      () => openPage("ordersPage")
+    );
+
+    attachOrderActions(recentBox);
   }
-  async function updateStatus(id, status) {
-    const {error} = await db.from("orders").update({status:status}).eq("id",id);
-    if (error) { alert("Statusi nuk u ndryshua."); return; }
-    const item = allOrders.find(o=>String(o.id)===String(id));
-    if (item) item.status = status;
-    render();
+
+  // ==========================================
+  // ORDERS
+  // ==========================================
+
+  function renderOrders() {
+    const list = document.getElementById("ordersList");
+    const filtered = getFilteredOrders();
+
+    if (!filtered.length) {
+      list.innerHTML =
+        '<div class="empty-message">Nuk ka porosi për këtë filtër.</div>';
+      return;
+    }
+
+    list.innerHTML = filtered.map(orderCard).join("");
+    attachOrderActions(list);
   }
-  document.getElementById("loginForm").addEventListener("submit", async e => {
-    e.preventDefault();
-    const button = document.getElementById("loginButton");
-    button.disabled = true; loginError.textContent = "";
-    const {error} = await db.auth.signInWithPassword({
-      email:document.getElementById("email").value.trim(),
-      password:document.getElementById("password").value
+
+  function attachOrderActions(container) {
+    container.querySelectorAll("select[data-status-id]").forEach(select => {
+      select.addEventListener("change", async () => {
+        await updateStatus(select.dataset.statusId, select.value, select);
+      });
     });
+
+    container.querySelectorAll("button[data-delete-id]").forEach(button => {
+      button.addEventListener("click", async () => {
+        await deleteOrder(button.dataset.deleteId, button);
+      });
+    });
+  }
+
+  async function loadOrders() {
+    if (busy) return;
+
+    busy = true;
+
+    const list = document.getElementById("ordersList");
+    list.innerHTML = '<p class="muted">Duke ngarkuar porositë...</p>';
+
+    const { data, error } = await db
+      .from("orders")
+      .select("*")
+      .order("created_at", { ascending: false });
+
+    busy = false;
+
+    if (error) {
+      list.innerHTML = `
+        <div class="empty-message">
+          Nuk u ngarkuan porositë: ${escapeHtml(error.message)}
+        </div>`;
+
+      showMessage("Gabim gjatë ngarkimit të porosive.", true);
+      return;
+    }
+
+    allOrders = data || [];
+
+    updateStats();
+    setupYearFilter();
+    updateNotificationBadge();
+
+    renderOrders();
+    renderRecentOrders();
+    renderNotifications();
+  }
+
+  async function updateStatus(id, newStatus, select) {
+    const order = allOrders.find(
+      item => String(item.id) === String(id)
+    );
+
+    if (!order || !statuses.includes(newStatus)) return;
+
+    const previousStatus = order.status;
+    select.disabled = true;
+
+    const { data, error } = await db
+      .from("orders")
+      .update({ status: newStatus })
+      .eq("id", id)
+      .select("id,status")
+      .maybeSingle();
+
+    select.disabled = false;
+
+    if (error || !data) {
+      select.value = previousStatus;
+
+      showMessage(
+        error
+          ? "Statusi nuk u ndryshua: " + error.message
+          : "Ndryshimi nuk u ruajt. Kontrolloni lejet në Supabase.",
+        true
+      );
+
+      return;
+    }
+
+    order.status = newStatus;
+
+    updateStats();
+    renderOrders();
+    renderRecentOrders();
+
+    showMessage("Statusi i porosisë u ndryshua me sukses.");
+  }
+
+  async function deleteOrder(id, button) {
+    const order = allOrders.find(
+      item => String(item.id) === String(id)
+    );
+
+    if (!order) return;
+
+    const confirmed = window.confirm(
+      `A jeni i sigurt që dëshironi të fshini porosinë e ${order.customer_name}? Ky veprim nuk mund të kthehet.`
+    );
+
+    if (!confirmed) return;
+
+    button.disabled = true;
+    button.textContent = "Duke fshirë...";
+
+    const { data, error } = await db
+      .from("orders")
+      .delete()
+      .eq("id", id)
+      .select("id")
+      .maybeSingle();
+
+    if (error || !data) {
+      button.disabled = false;
+      button.textContent = "🗑 Fshi porosinë";
+
+      showMessage(
+        error
+          ? "Porosia nuk u fshi: " + error.message
+          : "Porosia nuk u fshi. Kontrolloni lejet në Supabase.",
+        true
+      );
+
+      return;
+    }
+
+    allOrders = allOrders.filter(
+      item => String(item.id) !== String(id)
+    );
+
+    updateStats();
+    updateNotificationBadge();
+
+    renderOrders();
+    renderRecentOrders();
+    renderNotifications();
+
+    showMessage("Porosia u fshi me sukses.");
+  }
+
+  // ==========================================
+  // SUPABASE REALTIME
+  // ==========================================
+
+  function setupRealtime() {
+    if (realtimeChannel) {
+      db.removeChannel(realtimeChannel);
+      realtimeChannel = null;
+    }
+
+    realtimeChannel = db
+      .channel("rex-admin-orders")
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "orders"
+        },
+        async payload => {
+          if (payload.eventType === "INSERT") {
+            const order = payload.new;
+
+            if (!allOrders.some(
+              item => String(item.id) === String(order.id)
+            )) {
+              allOrders.unshift(order);
+
+              updateStats();
+              setupYearFilter();
+              updateNotificationBadge();
+
+              renderOrders();
+              renderRecentOrders();
+              renderNotifications();
+
+              showMessage(
+                "Porosi e re nga " +
+                (order.customer_name || "klient i ri") + "!"
+              );
+
+              sendBrowserNotification(order);
+            }
+          } else {
+            await loadOrders();
+          }
+        }
+      )
+      .subscribe(status => {
+        if (status === "SUBSCRIBED") {
+          console.log("REX ADMIN: Realtime aktiv.");
+        }
+
+        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+          console.warn("REX ADMIN: Realtime connection error.");
+        }
+      });
+  }
+
+  // ==========================================
+  // PRODUCTS AND STOCK
+  // ==========================================
+
+  async function loadStock() {
+    const list = document.getElementById("stockList");
+
+    list.innerHTML =
+      '<div class="empty-message">Duke ngarkuar produktet...</div>';
+
+    const { data, error } = await db
+      .from("product_stock")
+      .select("*")
+      .order("product_id");
+
+    if (error) {
+      list.innerHTML = `
+        <div class="empty-message">
+          Nuk u ngarkua stoku: ${escapeHtml(error.message)}
+        </div>`;
+      return;
+    }
+
+    allProducts = data || [];
+    renderStock();
+  }
+
+  function renderStock() {
+    const list = document.getElementById("stockList");
+
+    if (!allProducts.length) {
+      list.innerHTML =
+        '<div class="empty-message">Nuk u gjet asnjë produkt në bazën e të dhënave.</div>';
+      return;
+    }
+
+    list.innerHTML = `
+      <div class="stock-grid">
+        ${allProducts.map(product => {
+          const inStock = product.in_stock === true;
+
+          return `
+            <article class="stock-item">
+              <h4>${escapeHtml(
+                product.product_name ||
+                productNames[product.product_id] ||
+                product.product_id
+              )}</h4>
+
+              <p>Disponueshmëria e produktit në dyqan.</p>
+
+              <div class="stock-actions">
+                <span class="stock-status ${inStock ? "" : "out"}">
+                  ${inStock ? "● IN STOCK" : "● OUT OF STOCK"}
+                </span>
+
+                <button
+                  type="button"
+                  class="stock-toggle"
+                  data-stock-id="${escapeHtml(product.product_id)}"
+                >
+                  ${inStock ? "Shëno OUT OF STOCK" : "Shëno IN STOCK"}
+                </button>
+              </div>
+            </article>
+          `;
+        }).join("")}
+      </div>
+    `;
+
+    list.querySelectorAll("[data-stock-id]").forEach(button => {
+      button.addEventListener("click", async () => {
+        await toggleStock(button.dataset.stockId, button);
+      });
+    });
+  }
+
+  async function toggleStock(productId, button) {
+    const product = allProducts.find(
+      item => item.product_id === productId
+    );
+
+    if (!product) return;
+
+    const newValue = !product.in_stock;
+
+    button.disabled = true;
+    button.textContent = "Duke ruajtur...";
+
+    const { data, error } = await db
+      .from("product_stock")
+      .update({
+        in_stock: newValue,
+        updated_at: new Date().toISOString()
+      })
+      .eq("product_id", productId)
+      .select("*")
+      .maybeSingle();
+
     button.disabled = false;
-    if (error) { loginError.textContent = "Email ose fjalëkalim i pasaktë."; return; }
-    loginCard.classList.add("hidden"); dashboard.classList.remove("hidden"); loadOrders();
-  });
-  document.getElementById("logoutButton").addEventListener("click", async () => {
-    await db.auth.signOut(); dashboard.classList.add("hidden"); loginCard.classList.remove("hidden");
-  });
-  document.getElementById("refreshButton").addEventListener("click", loadOrders);
-  document.getElementById("searchOrders").addEventListener("input", render);
-  document.getElementById("filterStatus").addEventListener("change", render);
-  db.auth.getSession().then(({data}) => {
-    if (data.session) { loginCard.classList.add("hidden"); dashboard.classList.remove("hidden"); loadOrders(); }
-  });
+
+    if (error || !data) {
+      showMessage(
+        error
+          ? "Stoku nuk u ndryshua: " + error.message
+          : "Ndryshimi i stokut nuk u ruajt. Kontrolloni lejet në Supabase.",
+        true
+      );
+
+      renderStock();
+      return;
+    }
+
+    Object.assign(product, data);
+    renderStock();
+
+    showMessage(
+      `${product.product_name || productNames[productId]}: ` +
+      `${newValue ? "IN STOCK" : "OUT OF STOCK"}`
+    );
+  }
+
+  // ==========================================
+  // LOGIN
+  // ==========================================
+
+  document.getElementById("loginForm").addEventListener(
+    "submit",
+    async event => {
+      event.preventDefault();
+
+      const button = document.getElementById("loginButton");
+
+      button.disabled = true;
+      button.textContent = "Duke u kyçur...";
+      loginError.textContent = "";
+
+      const { error } = await db.auth.signInWithPassword({
+        email: document.getElementById("email").value.trim(),
+        password: document.getElementById("password").value
+      });
+
+      button.disabled = false;
+      button.textContent = "HYR NË PANEL";
+
+      if (error) {
+        loginError.textContent = "Email ose fjalëkalim i pasaktë.";
+        return;
+      }
+
+      loginCard.classList.add("hidden");
+      dashboard.classList.remove("hidden");
+
+      openPage("dashboardPage");
+
+      setupRealtime();
+
+      await Promise.all([
+        loadOrders(),
+        loadStock()
+      ]);
+
+      await registerServiceWorker();
+      updateNotificationPermissionText();
+    }
+  );
+
+  // ==========================================
+  // LOGOUT
+  // ==========================================
+
+  document.getElementById("logoutButton").addEventListener(
+    "click",
+    async () => {
+      if (realtimeChannel) {
+        await db.removeChannel(realtimeChannel);
+        realtimeChannel = null;
+      }
+
+      await db.auth.signOut();
+
+      allOrders = [];
+      allProducts = [];
+
+      updateNotificationBadge();
+
+      dashboard.classList.add("hidden");
+      loginCard.classList.remove("hidden");
+
+      document.getElementById("password").value = "";
+      loginError.textContent = "";
+    }
+  );
+
+  // ==========================================
+  // CONTROLS
+  // ==========================================
+
+  document.getElementById("refreshButton").addEventListener(
+    "click",
+    loadOrders
+  );
+
+  document.getElementById("searchOrders").addEventListener(
+    "input",
+    renderOrders
+  );
+
+  document.getElementById("filterStatus").addEventListener(
+    "change",
+    renderOrders
+  );
+
+  document.getElementById("filterMonth").addEventListener(
+    "change",
+    renderOrders
+  );
+
+  document.getElementById("filterYear").addEventListener(
+    "change",
+    renderOrders
+  );
+
+  document.getElementById("markAllReadButton").addEventListener(
+    "click",
+    markAllNotificationsRead
+  );
+
+  document.getElementById("enableBrowserNotifications").addEventListener(
+    "click",
+    enableBrowserNotifications
+  );
+
+  // ==========================================
+  // INITIAL STATE
+  // ==========================================
+
+  loginCard.classList.remove("hidden");
+  dashboard.classList.add("hidden");
+
+  db.auth.signOut();
+
 })();
