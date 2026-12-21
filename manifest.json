@@ -1,0 +1,20 @@
+{
+  "id": "/admin.html",
+  "name": "REX ADMIN",
+  "short_name": "REX ADMIN",
+  "description": "AUTODIAGNOZA.REX Admin Panel",
+  "start_url": "/admin.html",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#090909",
+  "theme_color": "#090909",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/images/rex-logo.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
