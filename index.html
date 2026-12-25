@@ -913,6 +913,19 @@ body.detail-open main > section:not(.product-detail-page) {
       gap: 12px;
     }
 
+    .contact-whatsapp {
+      background: #25d366;
+      color: #071b0d;
+      border-color: #25d366;
+    }
+
+    .contact-whatsapp:hover {
+      background: #1fbd5b;
+      border-color: #1fbd5b;
+      color: #071b0d;
+      transform: translateY(-2px);
+    }
+
     footer {
       padding: 30px 0 22px;
       background: #050505;
@@ -2130,11 +2143,14 @@ body.detail-open main > section:not(.product-detail-page) {
           </p>
 
           <div class="contact-actions">
-            <a class="btn btn-red" href="#products">Shiko produktet dhe porosit</a>
+            <a
+              class="btn contact-whatsapp"
+              href="https://wa.me/38345497921?text=P%C3%ABrsh%C3%ABndetje!%20Kam%20nj%C3%AB%20pyetje%20rreth%20produkteve%20tuaja."
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Na shkruaj në WhatsApp"
+            >💬 Na shkruaj në WhatsApp</a>
 
-            <a href="#shipping" class="btn btn-outline">
-              🚚 Informata për transportin
-            </a>
           </div>
         </div>
 
@@ -2790,6 +2806,7 @@ window.addEventListener("popstate", function () {
       "Transport falas në Kosovë":"Free shipping in Kosovo",
       "Shiko katalogun →":"View catalogue →","Ke ndonjë pyetje?":"Have a question?",
       "Na kontakto për çmime, disponueshmëri, transport dhe përputhshmëri të pajisjeve me veturën tënde.":"Contact us for prices, availability, shipping and device compatibility with your vehicle.",
+      "💬 Na shkruaj në WhatsApp":"💬 Message us on WhatsApp",
       "Shiko produktet dhe porosit":"View products and order",
       "🚚 Informata për transportin":"🚚 Shipping information",
       "Pajisje diagnostikuese për vetura":"Diagnostic tools for vehicles",
