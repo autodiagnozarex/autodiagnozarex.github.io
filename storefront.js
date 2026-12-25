@@ -233,6 +233,20 @@
     createStockNotice();
 
     const notice = document.getElementById("rexStockNotice");
+    const isEnglish = document.documentElement.lang === "en";
+    const title = notice.querySelector("#rexStockTitle");
+    const message = notice.querySelector("p");
+    const backButton = notice.querySelector(".rex-stock-back");
+
+    if (title) title.textContent = isEnglish
+      ? "PRODUCT IS OUT OF STOCK"
+      : "PRODUKTI NUK ËSHTË NË STOK";
+    if (message) message.textContent = isEnglish
+      ? "Sorry, this product is currently unavailable. Please check our other products."
+      : "Na vjen keq, ky produkt aktualisht nuk është në dispozicion. Ju lutemi kontrolloni produktet e tjera.";
+    if (backButton) backButton.textContent = isEnglish
+      ? "BACK TO PRODUCTS"
+      : "KTHEHU TE PRODUKTET";
 
     notice.classList.add("open");
     notice.setAttribute("aria-hidden", "false");
@@ -386,6 +400,9 @@
       });
 
       updateDetailStatus();
+      if (typeof window.__rexRefreshStockLanguage === "function") {
+        window.__rexRefreshStockLanguage();
+      }
 
       console.log("REX: Stoku u ngarkua me sukses.", stockMap);
 
@@ -397,6 +414,9 @@
 
       cards.forEach(card => updateProductCard(card, false));
       updateDetailStatus();
+      if (typeof window.__rexRefreshStockLanguage === "function") {
+        window.__rexRefreshStockLanguage();
+      }
     }
   }
 
@@ -432,7 +452,10 @@
 
     form.reset();
 
-    if (quantity) quantity.value = "1";
+    if (quantity) {
+      quantity.value = "1";
+      quantity.readOnly = false;
+    }
 
     modal.classList.add("open");
     modal.setAttribute("aria-hidden", "false");
@@ -441,6 +464,60 @@
 
     if (customerName) customerName.focus();
   }
+
+  // Open one order form for the entire cart, validating every item separately.
+  function openCartOrder(items, total) {
+    if (!Array.isArray(items) || !items.length || !stockReady) {
+      showStockNotice();
+      return false;
+    }
+
+    const unavailableItems = items.filter(item => !isInStock(item && item.name));
+    if (unavailableItems.length) {
+      showStockNotice();
+      return false;
+    }
+
+    if (!modal || !form) return false;
+
+    const details = items
+      .map(item => `${item.name} x${Math.max(1, Number(item.quantity || 1))}`)
+      .join("; ");
+    const cartLabel = document.documentElement.lang === "en" ? "Cart: " : "Shporta: ";
+    const price = `${Number(total || 0)}€`;
+
+    selectedProduct = {
+      name: cartLabel + details,
+      price
+    };
+
+    form.reset();
+
+    const productName = document.getElementById("rexOrderProductName");
+    const productPrice = document.getElementById("rexOrderProductPrice");
+    const quantity = document.getElementById("rexOrderQuantity");
+    const customerName = document.getElementById("rexCustomerName");
+
+    if (productName) productName.textContent = selectedProduct.name;
+    if (productPrice) productPrice.textContent = price;
+    if (quantity) {
+      quantity.value = "1";
+      quantity.readOnly = true;
+    }
+    if (feedback) {
+      feedback.className = "rex-order-feedback";
+      feedback.textContent = "";
+    }
+
+    modal.classList.add("open");
+    modal.setAttribute("aria-hidden", "false");
+    document.body.style.overflow = "hidden";
+    if (customerName) customerName.focus();
+
+    return true;
+  }
+
+  window.__rexOpenCartOrder = openCartOrder;
 
   function closeOrder() {
     if (!modal) return;
@@ -485,7 +562,7 @@
       ".order-btn, .add-cart-btn, #detailOrder, #detailAddCart"
     );
 
-    if (!button) return;
+    if (!button || button.id === "rexCartCheckoutTrigger") return;
 
     const productName = getClickedProduct(button);
 
@@ -504,6 +581,7 @@
 
   document.querySelectorAll(".order-btn").forEach(function (button) {
     button.addEventListener("click", function (event) {
+      if (this.id === "rexCartCheckoutTrigger") return;
       event.preventDefault();
 
       if (!stockReady || !isInStock(this.dataset.product)) {
