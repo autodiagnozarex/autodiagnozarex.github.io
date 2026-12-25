@@ -1062,6 +1062,11 @@
       <div class="stock-grid">
         ${allProducts.map(product => {
           const inStock = product.in_stock === true;
+          const regular = product.regular_price == null ? "" : Number(product.regular_price);
+          const sale = product.sale_price == null ? "" : Number(product.sale_price);
+          const currentPreview = sale !== "" && Number.isFinite(sale)
+            ? sale
+            : regular;
 
           return `
             <article class="stock-item">
@@ -1071,7 +1076,33 @@
                 product.product_id
               )}</h4>
 
-              <p>Disponueshmëria e produktit në dyqan.</p>
+              <p>Disponueshmëria dhe çmimet e produktit në dyqan.</p>
+
+              <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:15px 0;">
+                <div>
+                  <label for="regular-${escapeHtml(product.product_id)}" style="display:block;margin:0 0 6px;color:#ccc;font-size:12px;">Çmimi i vjetër / normal (€)</label>
+                  <input id="regular-${escapeHtml(product.product_id)}" data-regular-price="${escapeHtml(product.product_id)}" type="number" min="0.01" max="99999" step="0.01" inputmode="decimal" placeholder="p.sh. 70" value="${regular === "" ? "" : escapeHtml(regular)}">
+                </div>
+                <div>
+                  <label for="sale-${escapeHtml(product.product_id)}" style="display:block;margin:0 0 6px;color:#ccc;font-size:12px;">Çmimi aktual / oferta (€)</label>
+                  <input id="sale-${escapeHtml(product.product_id)}" data-sale-price="${escapeHtml(product.product_id)}" type="number" min="0.01" max="99999" step="0.01" inputmode="decimal" placeholder="Lëre bosh pa ofertë" value="${sale === "" ? "" : escapeHtml(sale)}">
+                </div>
+              </div>
+
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:14px;padding:10px;background:#111;border:1px solid #303030;border-radius:9px;">
+                <span style="color:#999;font-size:12px;">Pamja në faqe:</span>
+                <strong style="font-size:17px;">
+                  ${sale !== "" && Number.isFinite(sale) && regular !== "" && sale < regular
+                    ? `<span style="color:#999;text-decoration:line-through;font-size:13px;margin-right:7px;">${regular.toFixed(2)} €</span><span style="color:#5ce39a;">${sale.toFixed(2)} €</span>`
+                    : currentPreview !== "" && Number.isFinite(Number(currentPreview))
+                      ? `<span style="color:#5ce39a;">${Number(currentPreview).toFixed(2)} €</span>`
+                      : '<span style="color:#999;font-size:12px;">Vendosni çmimin</span>'}
+                </strong>
+              </div>
+
+              <div style="display:flex;gap:9px;flex-wrap:wrap;margin-bottom:14px;">
+                <button type="button" class="primary" data-save-prices="${escapeHtml(product.product_id)}" style="flex:1;min-width:130px;">Ruaj çmimet</button>
+              </div>
 
               <div class="stock-actions">
                 <span class="stock-status ${inStock ? "" : "out"}">
@@ -1097,6 +1128,68 @@
         await toggleStock(button.dataset.stockId, button);
       });
     });
+
+    list.querySelectorAll("[data-save-prices]").forEach(button => {
+      button.addEventListener("click", async () => {
+        await saveProductPrices(button.dataset.savePrices, button);
+      });
+    });
+  }
+
+  async function saveProductPrices(productId, button) {
+    const regularInput = document.querySelector(`[data-regular-price="${CSS.escape(productId)}"]`);
+    const saleInput = document.querySelector(`[data-sale-price="${CSS.escape(productId)}"]`);
+    const product = allProducts.find(item => item.product_id === productId);
+
+    if (!product || !regularInput || !saleInput) return;
+
+    const regularRaw = regularInput.value.trim();
+    const saleRaw = saleInput.value.trim();
+    const regularPrice = regularRaw === "" ? NaN : Number(regularRaw);
+    const salePrice = saleRaw === "" ? null : Number(saleRaw);
+
+    if (!Number.isFinite(regularPrice) || regularPrice <= 0 || regularPrice > 99999) {
+      showMessage("Vendosni një çmim normal të vlefshëm më të madh se 0 €.", true);
+      regularInput.focus();
+      return;
+    }
+
+    if (salePrice !== null && (!Number.isFinite(salePrice) || salePrice <= 0 || salePrice >= regularPrice || salePrice > 99999)) {
+      showMessage("Çmimi i ofertës duhet të jetë më i ulët se çmimi normal.", true);
+      saleInput.focus();
+      return;
+    }
+
+    button.disabled = true;
+    button.textContent = "Duke ruajtur...";
+
+    const { data, error } = await db
+      .from("product_stock")
+      .update({
+        regular_price: Number(regularPrice.toFixed(2)),
+        sale_price: salePrice === null ? null : Number(salePrice.toFixed(2)),
+        updated_at: new Date().toISOString()
+      })
+      .eq("product_id", productId)
+      .select("*")
+      .maybeSingle();
+
+    button.disabled = false;
+    button.textContent = "Ruaj çmimet";
+
+    if (error || !data) {
+      showMessage(
+        error
+          ? "Çmimet nuk u ruajtën: " + error.message + ". Kontrolloni që keni ekzekutuar SQL-in për kolonat e çmimeve."
+          : "Çmimet nuk u ruajtën. Kontrolloni lejet në Supabase.",
+        true
+      );
+      return;
+    }
+
+    Object.assign(product, data);
+    renderStock();
+    showMessage("Çmimet u ruajtën me sukses. Faqja e dyqanit do të përditësohet automatikisht.");
   }
 
   async function toggleStock(productId, button) {
