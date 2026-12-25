@@ -716,6 +716,12 @@ body.detail-open main > section:not(.product-detail-page) {
       font-weight: 500;
     }
 
+    .rex-old-price { color:#999; text-decoration:line-through; font-size:.66em; font-weight:600; margin-right:5px; }
+    .rex-sale-price { color:#ff555d; font-weight:900; }
+    .rex-regular-price { color:inherit; font-weight:900; }
+    .detail-price .rex-old-price { font-size:.62em; }
+    .detail-price .rex-sale-price { color:#ff555d; }
+
     .order-btn {
       border: 0;
       border-radius: 6px;
@@ -2330,8 +2336,14 @@ function openProductDetail(card) {
   document.getElementById("detailTitle").textContent =
     card.querySelector("h3").textContent;
 
-  document.getElementById("detailPrice").textContent =
-    productPrice;
+  const detailPriceElement = document.getElementById("detailPrice");
+  const livePriceMarkup = window.__rexPriceMarkup
+    ? window.__rexPriceMarkup(productName, false)
+    : "";
+  if (detailPriceElement) {
+    if (livePriceMarkup) detailPriceElement.innerHTML = livePriceMarkup;
+    else detailPriceElement.textContent = productPrice;
+  }
 
   const isInStock = card.dataset.stock !== "out";
   const detailStock = document.getElementById("detailStockStatus");
@@ -2671,6 +2683,17 @@ window.addEventListener("popstate", function () {
     };
     renderCart();
     window.__rexRefreshCartLanguage = renderCart;
+
+    // Keep an already-open cart synchronized when Admin changes prices.
+    window.addEventListener("rex:prices-updated", function () {
+      cart.forEach(function (item) {
+        const livePrice = window.__rexCurrentPrice
+          ? window.__rexCurrentPrice(item.name)
+          : null;
+        if (livePrice) item.price = priceValue(livePrice);
+      });
+      renderCart();
+    });
 
     // Shfaq ekranin e suksesit vetëm kur storefront.js kthen statusin success.
     const feedback = document.getElementById("rexOrderFeedback");
