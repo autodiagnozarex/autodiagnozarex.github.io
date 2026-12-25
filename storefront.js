@@ -30,6 +30,7 @@
 
   let selectedProduct = null;
   let stockMap = {};
+  let priceMap = {};
   let stockReady = false;
 
   // ==========================================
@@ -281,6 +282,74 @@
 
   createStockNotice();
 
+  const defaultPrices = {
+    "delphi-ds150e": 65,
+    "bmw-enet": 40,
+    "vag-kkl": 20,
+    "vcds-hex-v2": 45
+  };
+
+  function money(value) {
+    return Number(value).toFixed(2).replace(/\.00$/, "") + "€";
+  }
+
+  function getProductPrice(productId) {
+    const item = priceMap[productId] || {};
+    const regular = Number(item.regular_price);
+    const fallback = defaultPrices[productId] || 0;
+    const normalPrice = Number.isFinite(regular) && regular > 0 ? regular : fallback;
+    const sale = item.sale_price == null || item.sale_price === "" ? null : Number(item.sale_price);
+    const hasSale = sale !== null && Number.isFinite(sale) && sale > 0 && sale < normalPrice;
+    return { regular: normalPrice, sale: hasSale ? sale : null, current: hasSale ? sale : normalPrice };
+  }
+
+  function priceMarkup(productId, includeUnit = true) {
+    const prices = getProductPrice(productId);
+    const unit = includeUnit ? ` <small>${document.documentElement.lang === "en" ? "/ unit" : "/ copë"}</small>` : "";
+    if (prices.sale !== null) {
+      return `<span class="rex-old-price">${money(prices.regular)}</span> <strong class="rex-sale-price">${money(prices.sale)}</strong>${unit}`;
+    }
+    return `<strong class="rex-regular-price">${money(prices.regular)}</strong>${unit}`;
+  }
+
+  function applyProductPrices() {
+    document.querySelectorAll(".product-card").forEach(card => {
+      const button = card.querySelector(".order-btn");
+      if (!button) return;
+      const productId = findProductId(button.dataset.product);
+      if (!productId) return;
+      const prices = getProductPrice(productId);
+      button.dataset.price = money(prices.current);
+      const cartButton = card.querySelector(".add-cart-btn");
+      if (cartButton) cartButton.dataset.price = money(prices.current);
+      const priceElement = card.querySelector(".price");
+      if (priceElement) priceElement.innerHTML = priceMarkup(productId, true);
+    });
+
+    const detailTitle = document.getElementById("detailTitle");
+    const detailPrice = document.getElementById("detailPrice");
+    if (detailTitle && detailPrice) {
+      const productId = findProductId(detailTitle.textContent.trim());
+      if (productId) {
+        const prices = getProductPrice(productId);
+        detailPrice.innerHTML = priceMarkup(productId, false);
+        const detailBuy = document.getElementById("detailOrder");
+        if (detailBuy) detailBuy.dataset.price = money(prices.current);
+      }
+    }
+
+    window.dispatchEvent(new CustomEvent("rex:prices-updated"));
+  }
+
+  window.__rexPriceMarkup = function (productName, includeUnit = false) {
+    const id = findProductId(productName);
+    return id ? priceMarkup(id, includeUnit) : "";
+  };
+  window.__rexCurrentPrice = function (productName) {
+    const id = findProductId(productName);
+    return id ? money(getProductPrice(id).current) : null;
+  };
+
   // ==========================================
   // PRODUCT CARD STOCK STATUS
   // ==========================================
@@ -365,16 +434,28 @@
     }
 
     try {
-      const { data, error } = await db
+      let { data, error } = await db
         .from("product_stock")
-        .select("product_id, in_stock");
+        .select("product_id, in_stock, regular_price, sale_price");
 
-      if (error) throw error;
+      // Backward-compatible fallback: stock remains functional before the price SQL is applied.
+      if (error) {
+        const fallback = await db
+          .from("product_stock")
+          .select("product_id, in_stock");
+        if (fallback.error) throw fallback.error;
+        data = fallback.data || [];
+      }
 
       const newStockMap = {};
+      const newPriceMap = {};
 
       (data || []).forEach(row => {
         newStockMap[row.product_id] = row.in_stock === true;
+        newPriceMap[row.product_id] = {
+          regular_price: row.regular_price,
+          sale_price: row.sale_price
+        };
       });
 
       products.forEach(product => {
@@ -384,7 +465,9 @@
       });
 
       stockMap = newStockMap;
+      priceMap = newPriceMap;
       stockReady = true;
+      applyProductPrices();
 
       cards.forEach(card => {
         const button = card.querySelector(".order-btn");
@@ -409,6 +492,7 @@
     } catch (error) {
       stockReady = false;
       stockMap = {};
+      priceMap = {};
 
       console.error("REX: Gabim gjatë ngarkimit të stokut:", error);
 
@@ -432,9 +516,10 @@
 
     if (!modal || !form) return;
 
+    const livePrice = window.__rexCurrentPrice(product) || price;
     selectedProduct = {
       name: product,
-      price: price
+      price: livePrice
     };
 
     const productName = document.getElementById("rexOrderProductName");
@@ -443,7 +528,7 @@
     const customerName = document.getElementById("rexCustomerName");
 
     if (productName) productName.textContent = product;
-    if (productPrice) productPrice.textContent = price;
+    if (productPrice) productPrice.textContent = livePrice;
 
     if (feedback) {
       feedback.className = "rex-order-feedback";
