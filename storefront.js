@@ -30,6 +30,7 @@
 
   let selectedProduct = null;
   let stockMap = {};
+  let quantityMap = {};
   let priceMap = {};
   let stockReady = false;
 
@@ -93,7 +94,29 @@
 
   function isInStock(productName) {
     const id = findProductId(productName);
-    return !!id && stockMap[id] === true;
+    return !!id && stockMap[id] === true && Number(quantityMap[id] || 0) > 0;
+  }
+
+  function availableQuantity(productName) {
+    const id = findProductId(productName);
+    return id ? Math.max(0, Number(quantityMap[id] || 0)) : 0;
+  }
+  window.__rexAvailableQuantity = availableQuantity;
+
+  function getOrderItems() {
+    return Array.isArray(selectedProduct?.items) ? selectedProduct.items : [];
+  }
+
+  function quantityError(items) {
+    for (const item of items || []) {
+      const available = availableQuantity(item.name);
+      const requested = Math.max(1, Number(item.quantity || 1));
+      if (requested > available) {
+        return `Nuk ka mjaftueshëm produkte në stok! Mund të porosisni maksimum ${available} copë për ${item.name}.`;
+      }
+      if (available < 1) return `${item.name} aktualisht nuk është në stok.`;
+    }
+    return null;
   }
 
   function showFeedback(message, type) {
@@ -443,6 +466,7 @@
 
     if (!db) {
       stockMap = {};
+      quantityMap = {};
       console.error("REX: Supabase nuk është konfiguruar.");
       updateDetailStatus();
       return;
@@ -451,22 +475,25 @@
     try {
       let { data, error } = await db
         .from("product_stock")
-        .select("product_id, in_stock, regular_price, sale_price");
+        .select("product_id, in_stock, quantity, regular_price, sale_price");
 
       // Backward-compatible fallback: stock remains functional before the price SQL is applied.
       if (error) {
         const fallback = await db
           .from("product_stock")
-          .select("product_id, in_stock");
+          .select("product_id, in_stock, quantity");
         if (fallback.error) throw fallback.error;
         data = fallback.data || [];
       }
 
       const newStockMap = {};
+      const newQuantityMap = {};
       const newPriceMap = {};
 
       (data || []).forEach(row => {
-        newStockMap[row.product_id] = row.in_stock === true;
+        const quantity = Number(row.quantity ?? (row.in_stock ? 1 : 0));
+        newQuantityMap[row.product_id] = Math.max(0, quantity);
+        newStockMap[row.product_id] = row.in_stock === true && quantity > 0;
         newPriceMap[row.product_id] = {
           regular_price: row.regular_price,
           sale_price: row.sale_price
@@ -480,6 +507,7 @@
       });
 
       stockMap = newStockMap;
+      quantityMap = newQuantityMap;
       priceMap = newPriceMap;
       stockReady = true;
       applyProductPrices();
@@ -507,6 +535,7 @@
     } catch (error) {
       stockReady = false;
       stockMap = {};
+      quantityMap = {};
       priceMap = {};
 
       console.error("REX: Gabim gjatë ngarkimit të stokut:", error);
@@ -536,7 +565,8 @@
     const livePrice = window.__rexCurrentPrice(product) || price;
     selectedProduct = {
       name: product,
-      price: livePrice
+      price: livePrice,
+      items: [{ name: product, product_id: findProductId(product), quantity: 1 }]
     };
 
     const productName = document.getElementById("rexOrderProductName");
@@ -556,6 +586,8 @@
 
     if (quantity) {
       quantity.value = "1";
+      quantity.min = "1";
+      quantity.max = String(availableQuantity(product));
       quantity.readOnly = false;
     }
 
@@ -579,6 +611,11 @@
       showStockNotice();
       return false;
     }
+    const limitError = quantityError(items);
+    if (limitError) {
+      window.__rexLastStockError = limitError;
+      return false;
+    }
 
     if (!modal || !form) return false;
 
@@ -590,8 +627,16 @@
 
     selectedProduct = {
       name: cartLabel + details,
-      price
+      price,
+      items: items.map(item => ({ name: item.name, product_id: findProductId(item.name), quantity: Math.max(1, Number(item.quantity || 1)) }))
     };
+
+    const cartLimitError = quantityError(selectedProduct.items);
+    if (cartLimitError) {
+      window.__rexLastStockError = cartLimitError;
+      return false;
+    }
+    window.__rexLastStockError = "";
 
     form.reset();
 
@@ -766,27 +811,41 @@
   // ==========================================
 
   function validateOrderStock() {
-    if (!stockReady) {
-      return "Stoku nuk mund të kontrollohet. Ju lutem provoni përsëri.";
+    if (!stockReady) return "Stoku nuk mund të kontrollohet. Ju lutem provoni përsëri.";
+    if (!selectedProduct) return "Produkti nuk është zgjedhur.";
+    const quantityInput = document.getElementById("rexOrderQuantity");
+    const items = getOrderItems().map(item => ({ ...item }));
+    if (!items.length) return "Produktet nuk mund të verifikohen. Ju lutem kontaktoni administratorin.";
+    if (items.length === 1 && !quantityInput?.readOnly) {
+      items[0].quantity = Math.max(1, Number(quantityInput?.value || 1));
     }
-
-    if (!selectedProduct) {
-      return "Produkti nuk është zgjedhur.";
-    }
-
-    const productIds = getProductIdsFromOrder(selectedProduct.name);
-
-    if (!productIds.length) {
-      return "Produkti nuk mund të verifikohet. Ju lutem kontaktoni administratorin.";
-    }
-
-    for (const id of productIds) {
-      if (stockMap[id] !== true) {
-        return "Njëri nga produktet në porosinë tuaj nuk është më në stok.";
+    for (const item of items) {
+      const id = item.product_id || findProductId(item.name);
+      if (!id) return "Produkti nuk mund të verifikohet. Ju lutem kontaktoni administratorin.";
+      const available = Math.max(0, Number(quantityMap[id] || 0));
+      if (Number(item.quantity) > available) {
+        return `Nuk ka mjaftueshëm produkte në stok! Mund të porosisni maksimum ${available} copë për ${item.name}.`;
       }
+      if (available < 1) return `${item.name} aktualisht nuk është në stok.`;
     }
-
     return null;
+  }
+
+  // Show the exact available limit while the customer is entering quantity.
+  const orderQuantityInput = document.getElementById("rexOrderQuantity");
+  if (orderQuantityInput) {
+    orderQuantityInput.addEventListener("input", () => {
+      if (!selectedProduct || orderQuantityInput.readOnly) return;
+      const items = getOrderItems();
+      if (items.length !== 1) return;
+      const available = availableQuantity(items[0].name);
+      const requested = Math.max(0, Number(orderQuantityInput.value || 0));
+      if (requested > available) {
+        showFeedback(`Nuk ka mjaftueshëm produkte në stok! Mund të porosisni maksimum ${available} copë.`, "error");
+      } else {
+        showFeedback("", "");
+      }
+    });
   }
 
   // ==========================================
@@ -816,10 +875,15 @@
 
       const quantityInput = document.getElementById("rexOrderQuantity");
 
-      const quantity = Math.max(
-        1,
-        Math.min(10, Number(quantityInput?.value || 1))
-      );
+      const orderItems = getOrderItems().map(item => ({
+        product_id: item.product_id || findProductId(item.name),
+        name: item.name,
+        quantity: Math.max(1, Number(item.quantity || 1))
+      }));
+      if (orderItems.length === 1 && !quantityInput?.readOnly) {
+        orderItems[0].quantity = Math.max(1, Number(quantityInput?.value || 1));
+      }
+      const quantity = quantityInput?.readOnly ? 1 : Math.max(1, Number(quantityInput?.value || 1));
 
       const priceNumber = Number(
         String(selectedProduct.price)
@@ -869,21 +933,17 @@
       }
 
       try {
-        // Recheck stock immediately before creating order.
-        await loadStock();
-
+        // The database function validates and decrements all items atomically.
         const latestStockError = validateOrderStock();
+        if (latestStockError) throw new Error(latestStockError);
 
-        if (latestStockError) {
-          showStockNotice();
-          throw new Error(latestStockError);
-        }
-
-        const { error } = await db
-          .from("orders")
-          .insert(order);
-
+        const { data: savedOrder, error } = await db.rpc("rex_create_order_with_stock", {
+          p_order: order,
+          p_items: orderItems.map(item => ({ product_id: item.product_id, quantity: item.quantity }))
+        });
         if (error) throw error;
+        if (!savedOrder) throw new Error("Porosia nuk u konfirmua nga databaza.");
+        await loadStock();
 
         form.reset();
 
@@ -896,7 +956,7 @@
         console.error("Order submit failed:", error);
 
         showFeedback(
-          error.message && error.message.toLowerCase().includes("stok")
+          error.message && (error.message.toLowerCase().includes("stok") || error.message.toLowerCase().includes("sasi"))
             ? error.message
             : "Porosia nuk u dërgua. Provo përsëri pas pak.",
           "error"
