@@ -1115,6 +1115,13 @@
                 <button type="button" class="primary" data-save-prices="${escapeHtml(product.product_id)}" style="flex:1;min-width:130px;">Ruaj çmimet</button>
               </div>
 
+              <div style="display:flex;align-items:end;gap:9px;flex-wrap:wrap;margin:12px 0;padding:11px;background:#111;border:1px solid #303030;border-radius:9px;">
+                <label style="display:grid;gap:6px;flex:1;min-width:130px;color:#ccc;font-size:12px;">Sasia në magazinë
+                  <input type="number" min="0" max="99999" step="1" inputmode="numeric" data-stock-quantity="${escapeHtml(product.product_id)}" value="${Math.max(0, Number(product.quantity ?? (inStock ? 1 : 0)))}">
+                </label>
+                <button type="button" class="primary" data-save-quantity="${escapeHtml(product.product_id)}">Ruaj sasinë</button>
+              </div>
+
               <div class="stock-actions">
                 <span class="stock-status ${inStock ? "" : "out"}">
                   ${inStock ? "● IN STOCK" : "● OUT OF STOCK"}
@@ -1139,6 +1146,11 @@
         await toggleStock(button.dataset.stockId, button);
       });
     });
+    list.querySelectorAll("[data-save-quantity]").forEach(button => {
+      button.addEventListener("click", async () => {
+        await saveStockQuantity(button.dataset.saveQuantity, button);
+      });
+    });
 
     list.querySelectorAll("[data-save-prices]").forEach(button => {
       button.addEventListener("click", async () => {
@@ -1157,35 +1169,15 @@
   const pmOriginalId = document.getElementById("pmOriginalId");
   const pmSaveButton = document.getElementById("pmSaveButton");
   const pmCancelEdit = document.getElementById("pmCancelEdit");
-  const pmImageInput = document.getElementById("pmImage");
-  const pmImagePreview = document.getElementById("pmImagePreview");
-  const pmImageStatus = document.getElementById("pmImageStatus");
-  let pmImageObjectUrl = null;
   const slugify = value => String(value || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0,70);
-
-  function showProductImagePreview(url, message = "") {
-    if (pmImageObjectUrl) { URL.revokeObjectURL(pmImageObjectUrl); pmImageObjectUrl = null; }
-    if (pmImagePreview) {
-      pmImagePreview.src = url || "";
-      pmImagePreview.style.display = url ? "block" : "none";
-    }
-    if (pmImageStatus) pmImageStatus.textContent = message;
-  }
-  if (pmImageInput) pmImageInput.addEventListener("change", () => {
-    const file = pmImageInput.files && pmImageInput.files[0];
-    if (!file) { showProductImagePreview(""); return; }
-    pmImageObjectUrl = URL.createObjectURL(file);
-    if (pmImagePreview) { pmImagePreview.src = pmImageObjectUrl; pmImagePreview.style.display = "block"; }
-    if (pmImageStatus) pmImageStatus.textContent = `Foto e zgjedhur: ${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`;
-  });
   if (pmName) pmName.addEventListener("input", () => { if (!pmOriginalId.value) pmIdPreview.value = slugify(pmName.value); });
   if (pmCancelEdit) pmCancelEdit.addEventListener("click", resetProductForm);
 
   function resetProductForm() {
     if (!pmForm) return;
     pmForm.reset(); pmOriginalId.value = ""; pmIdPreview.value = "";
-    showProductImagePreview("");
     document.getElementById("pmActive").checked = true;
+    document.getElementById("pmQuantity").value = "0";
     pmSaveButton.textContent = "Ruaj produktin"; pmCancelEdit.style.display = "none";
   }
 
@@ -1197,35 +1189,23 @@
     document.getElementById("pmDescription").value = item.description || "";
     document.getElementById("pmRegular").value = item.regular_price ?? "";
     document.getElementById("pmSale").value = item.sale_price ?? "";
-    document.getElementById("pmInStock").checked = item.in_stock === true;
+    document.getElementById("pmQuantity").value = Math.max(0, Number(item.quantity ?? (item.in_stock ? 1 : 0)));
     document.getElementById("pmActive").checked = item.is_active !== false;
     document.getElementById("pmImage").value = "";
-    showProductImagePreview(item.image_url || "", item.image_url ? "Fotografia aktuale e produktit." : "Produkti nuk ka fotografi.");
     pmSaveButton.textContent = "Ruaj ndryshimet"; pmCancelEdit.style.display = "inline-flex";
     pmForm.scrollIntoView({behavior:"smooth",block:"center"});
   }
 
   async function uploadProductImage(file, id) {
     if (!file) return null;
-    const name = String(file.name || "photo").toLowerCase();
-    let mime = file.type || "";
-    let extension = "";
-    if (mime === "image/jpeg" || /\.(jpe?g)$/.test(name)) { mime = "image/jpeg"; extension = "jpg"; }
-    else if (mime === "image/png" || name.endsWith(".png")) { mime = "image/png"; extension = "png"; }
-    else if (mime === "image/webp" || name.endsWith(".webp")) { mime = "image/webp"; extension = "webp"; }
-    else throw new Error("Formati i fotos nuk mbështetet. Përdor JPG, PNG ose WebP (jo HEIC). Në iPhone zgjidh Most Compatible ose konvertoje në JPG.");
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) throw new Error("Lejohen vetëm fotografi PNG, JPG ose WebP.");
     if (file.size > 6 * 1024 * 1024) throw new Error("Fotografia duhet të jetë maksimum 6 MB.");
-    const path = `products/${id}-${Date.now()}.${extension}`;
-    const bucket = db.storage.from("product-images");
-    const { data: uploaded, error } = await bucket.upload(path, file, {
-      upsert: false,
-      contentType: mime,
-      cacheControl: "0"
-    });
-    if (error) throw new Error(`Ngarkimi i fotos dështoi: ${error.message}`);
-    const { data } = bucket.getPublicUrl(uploaded.path || path);
-    if (!data || !data.publicUrl) throw new Error("Supabase nuk ktheu adresën publike të fotos.");
-    return `${data.publicUrl}${data.publicUrl.includes("?") ? "&" : "?"}v=${Date.now()}`;
+    const extension = file.type === "image/jpeg" ? "jpg" : file.type.split("/")[1];
+    const path = `${id}/${Date.now()}.${extension}`;
+    const { error } = await db.storage.from("product-images").upload(path, file, {upsert:true,contentType:file.type});
+    if (error) throw error;
+    const { data } = db.storage.from("product-images").getPublicUrl(path);
+    return data.publicUrl;
   }
 
   if (pmForm) pmForm.addEventListener("submit", async event => {
@@ -1241,22 +1221,20 @@
     }
     pmSaveButton.disabled = true; pmSaveButton.textContent = "Duke ruajtur...";
     try {
+      const quantity = Number(document.getElementById("pmQuantity").value);
+      if (!Number.isInteger(quantity) || quantity < 0 || quantity > 99999) throw new Error("Sasia duhet të jetë numër i plotë nga 0 deri në 99999.");
       const existing = allProducts.find(item => item.product_id === id);
       let imageUrl = existing?.image_url || "";
-      const file = pmImageInput && pmImageInput.files ? pmImageInput.files[0] : null;
-      if (file) {
-        if (pmImageStatus) pmImageStatus.textContent = "Duke ngarkuar fotografinë...";
-        imageUrl = await uploadProductImage(file, id);
-      }
+      const file = document.getElementById("pmImage").files[0];
+      if (file) imageUrl = await uploadProductImage(file, id);
       const metadata = {id,name,category:document.getElementById("pmCategory").value,description:document.getElementById("pmDescription").value.trim(),image_url:imageUrl,is_active:document.getElementById("pmActive").checked,updated_at:new Date().toISOString()};
-      const {data: savedProduct, error:metaError} = await db.from("products").upsert(metadata,{onConflict:"id"}).select("id,image_url").single();
-      if (metaError) throw new Error(`Produkti nuk u ruajt në katalog: ${metaError.message}`);
-      if (file && (!savedProduct || savedProduct.image_url !== imageUrl)) throw new Error("Foto u ngarkua, por adresa e saj nuk u ruajt në tabelën products.");
-      const stock = {product_id:id,product_name:name,in_stock:document.getElementById("pmInStock").checked,regular_price:Number(regular.toFixed(2)),sale_price:sale === null ? null : Number(sale.toFixed(2)),updated_at:new Date().toISOString()};
+      const {error:metaError} = await db.from("products").upsert(metadata,{onConflict:"id"});
+      if (metaError) throw metaError;
+      const stock = {product_id:id,product_name:name,quantity,in_stock:quantity > 0,regular_price:Number(regular.toFixed(2)),sale_price:sale === null ? null : Number(sale.toFixed(2)),updated_at:new Date().toISOString()};
       const {error:stockError} = await db.from("product_stock").upsert(stock,{onConflict:"product_id"});
       if (stockError) throw stockError;
       resetProductForm(); await loadStock();
-      showMessage(file ? "Produkti dhe fotografia u ruajtën me sukses. Rifresko dyqanin për ta parë." : (originalId ? "Produkti u përditësua me sukses." : "Produkti i ri u shtua me sukses."));
+      showMessage(originalId ? "Produkti u përditësua me sukses." : "Produkti i ri u shtua me sukses.");
     } catch (error) {
       showMessage("Produkti nuk u ruajt: " + error.message, true);
     } finally { pmSaveButton.disabled = false; pmSaveButton.textContent = pmOriginalId.value ? "Ruaj ndryshimet" : "Ruaj produktin"; }
@@ -1335,6 +1313,32 @@
     showMessage("Çmimet u ruajtën me sukses. Faqja e dyqanit do të përditësohet automatikisht.");
   }
 
+  async function saveStockQuantity(productId, button) {
+    const input = document.querySelector(`[data-stock-quantity="${CSS.escape(productId)}"]`);
+    const product = allProducts.find(item => item.product_id === productId);
+    if (!input || !product) return;
+    const quantity = Number(input.value);
+    if (!Number.isInteger(quantity) || quantity < 0 || quantity > 99999) {
+      showMessage("Sasia duhet të jetë numër i plotë nga 0 deri në 99999.", true);
+      input.focus();
+      return;
+    }
+    button.disabled = true;
+    button.textContent = "Duke ruajtur...";
+    const { data, error } = await db.from("product_stock")
+      .update({ quantity, in_stock: quantity > 0, updated_at: new Date().toISOString() })
+      .eq("product_id", productId).select("*").maybeSingle();
+    button.disabled = false;
+    button.textContent = "Ruaj sasinë";
+    if (error || !data) {
+      showMessage("Sasia nuk u ruajt: " + (error?.message || "Kontrolloni lejet në Supabase."), true);
+      return;
+    }
+    Object.assign(product, data);
+    renderStock();
+    showMessage(`${product.product_name || product.name || productId}: në stok ${quantity} copë.`);
+  }
+
   async function toggleStock(productId, button) {
     const product = allProducts.find(
       item => item.product_id === productId
@@ -1343,6 +1347,7 @@
     if (!product) return;
 
     const newValue = !product.in_stock;
+    const newQuantity = newValue ? Math.max(1, Number(product.quantity || 0)) : 0;
 
     button.disabled = true;
     button.textContent = "Duke ruajtur...";
@@ -1350,6 +1355,7 @@
     const { data, error } = await db
       .from("product_stock")
       .update({
+        quantity: newQuantity,
         in_stock: newValue,
         updated_at: new Date().toISOString()
       })
