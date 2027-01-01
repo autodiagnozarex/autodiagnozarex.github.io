@@ -1157,13 +1157,34 @@
   const pmOriginalId = document.getElementById("pmOriginalId");
   const pmSaveButton = document.getElementById("pmSaveButton");
   const pmCancelEdit = document.getElementById("pmCancelEdit");
+  const pmImageInput = document.getElementById("pmImage");
+  const pmImagePreview = document.getElementById("pmImagePreview");
+  const pmImageStatus = document.getElementById("pmImageStatus");
+  let pmImageObjectUrl = null;
   const slugify = value => String(value || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0,70);
+
+  function showProductImagePreview(url, message = "") {
+    if (pmImageObjectUrl) { URL.revokeObjectURL(pmImageObjectUrl); pmImageObjectUrl = null; }
+    if (pmImagePreview) {
+      pmImagePreview.src = url || "";
+      pmImagePreview.style.display = url ? "block" : "none";
+    }
+    if (pmImageStatus) pmImageStatus.textContent = message;
+  }
+  if (pmImageInput) pmImageInput.addEventListener("change", () => {
+    const file = pmImageInput.files && pmImageInput.files[0];
+    if (!file) { showProductImagePreview(""); return; }
+    pmImageObjectUrl = URL.createObjectURL(file);
+    if (pmImagePreview) { pmImagePreview.src = pmImageObjectUrl; pmImagePreview.style.display = "block"; }
+    if (pmImageStatus) pmImageStatus.textContent = `Foto e zgjedhur: ${file.name} (${(file.size / 1024 / 1024).toFixed(2)} MB)`;
+  });
   if (pmName) pmName.addEventListener("input", () => { if (!pmOriginalId.value) pmIdPreview.value = slugify(pmName.value); });
   if (pmCancelEdit) pmCancelEdit.addEventListener("click", resetProductForm);
 
   function resetProductForm() {
     if (!pmForm) return;
     pmForm.reset(); pmOriginalId.value = ""; pmIdPreview.value = "";
+    showProductImagePreview("");
     document.getElementById("pmActive").checked = true;
     pmSaveButton.textContent = "Ruaj produktin"; pmCancelEdit.style.display = "none";
   }
@@ -1179,20 +1200,32 @@
     document.getElementById("pmInStock").checked = item.in_stock === true;
     document.getElementById("pmActive").checked = item.is_active !== false;
     document.getElementById("pmImage").value = "";
+    showProductImagePreview(item.image_url || "", item.image_url ? "Fotografia aktuale e produktit." : "Produkti nuk ka fotografi.");
     pmSaveButton.textContent = "Ruaj ndryshimet"; pmCancelEdit.style.display = "inline-flex";
     pmForm.scrollIntoView({behavior:"smooth",block:"center"});
   }
 
   async function uploadProductImage(file, id) {
     if (!file) return null;
-    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) throw new Error("Lejohen vetëm fotografi PNG, JPG ose WebP.");
+    const name = String(file.name || "photo").toLowerCase();
+    let mime = file.type || "";
+    let extension = "";
+    if (mime === "image/jpeg" || /\.(jpe?g)$/.test(name)) { mime = "image/jpeg"; extension = "jpg"; }
+    else if (mime === "image/png" || name.endsWith(".png")) { mime = "image/png"; extension = "png"; }
+    else if (mime === "image/webp" || name.endsWith(".webp")) { mime = "image/webp"; extension = "webp"; }
+    else throw new Error("Formati i fotos nuk mbështetet. Përdor JPG, PNG ose WebP (jo HEIC). Në iPhone zgjidh Most Compatible ose konvertoje në JPG.");
     if (file.size > 6 * 1024 * 1024) throw new Error("Fotografia duhet të jetë maksimum 6 MB.");
-    const extension = file.type === "image/jpeg" ? "jpg" : file.type.split("/")[1];
-    const path = `${id}/${Date.now()}.${extension}`;
-    const { error } = await db.storage.from("product-images").upload(path, file, {upsert:true,contentType:file.type});
-    if (error) throw error;
-    const { data } = db.storage.from("product-images").getPublicUrl(path);
-    return data.publicUrl;
+    const path = `products/${id}-${Date.now()}.${extension}`;
+    const bucket = db.storage.from("product-images");
+    const { data: uploaded, error } = await bucket.upload(path, file, {
+      upsert: false,
+      contentType: mime,
+      cacheControl: "0"
+    });
+    if (error) throw new Error(`Ngarkimi i fotos dështoi: ${error.message}`);
+    const { data } = bucket.getPublicUrl(uploaded.path || path);
+    if (!data || !data.publicUrl) throw new Error("Supabase nuk ktheu adresën publike të fotos.");
+    return `${data.publicUrl}${data.publicUrl.includes("?") ? "&" : "?"}v=${Date.now()}`;
   }
 
   if (pmForm) pmForm.addEventListener("submit", async event => {
@@ -1210,16 +1243,20 @@
     try {
       const existing = allProducts.find(item => item.product_id === id);
       let imageUrl = existing?.image_url || "";
-      const file = document.getElementById("pmImage").files[0];
-      if (file) imageUrl = await uploadProductImage(file, id);
+      const file = pmImageInput && pmImageInput.files ? pmImageInput.files[0] : null;
+      if (file) {
+        if (pmImageStatus) pmImageStatus.textContent = "Duke ngarkuar fotografinë...";
+        imageUrl = await uploadProductImage(file, id);
+      }
       const metadata = {id,name,category:document.getElementById("pmCategory").value,description:document.getElementById("pmDescription").value.trim(),image_url:imageUrl,is_active:document.getElementById("pmActive").checked,updated_at:new Date().toISOString()};
-      const {error:metaError} = await db.from("products").upsert(metadata,{onConflict:"id"});
-      if (metaError) throw metaError;
+      const {data: savedProduct, error:metaError} = await db.from("products").upsert(metadata,{onConflict:"id"}).select("id,image_url").single();
+      if (metaError) throw new Error(`Produkti nuk u ruajt në katalog: ${metaError.message}`);
+      if (file && (!savedProduct || savedProduct.image_url !== imageUrl)) throw new Error("Foto u ngarkua, por adresa e saj nuk u ruajt në tabelën products.");
       const stock = {product_id:id,product_name:name,in_stock:document.getElementById("pmInStock").checked,regular_price:Number(regular.toFixed(2)),sale_price:sale === null ? null : Number(sale.toFixed(2)),updated_at:new Date().toISOString()};
       const {error:stockError} = await db.from("product_stock").upsert(stock,{onConflict:"product_id"});
       if (stockError) throw stockError;
       resetProductForm(); await loadStock();
-      showMessage(originalId ? "Produkti u përditësua me sukses." : "Produkti i ri u shtua me sukses.");
+      showMessage(file ? "Produkti dhe fotografia u ruajtën me sukses. Rifresko dyqanin për ta parë." : (originalId ? "Produkti u përditësua me sukses." : "Produkti i ri u shtua me sukses."));
     } catch (error) {
       showMessage("Produkti nuk u ruajt: " + error.message, true);
     } finally { pmSaveButton.disabled = false; pmSaveButton.textContent = pmOriginalId.value ? "Ruaj ndryshimet" : "Ruaj produktin"; }
