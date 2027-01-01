@@ -503,7 +503,8 @@
       .notification-settings { align-items: stretch; }
       .notification-settings button { width: 100%; }
     }
-  </style>
+  @media(max-width:640px){#productManagerForm{grid-template-columns:1fr!important;}#productManagerForm label{grid-column:1/-1!important;}}
+</style>
 </head>
 
 <body>
@@ -714,6 +715,26 @@
               Menaxhoni disponueshmërinë e produkteve në dyqanin AUTODIAGNOZA.REX.
             </p>
 
+            <div class="rex-product-manager" style="margin:18px 0 24px;padding:18px;background:#101010;border:1px solid #383838;border-radius:12px;">
+              <h3 style="margin:0 0 14px;">＋ Shto / ndrysho produkt</h3>
+              <form id="productManagerForm" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;">
+                <input type="hidden" id="pmOriginalId">
+                <label style="display:grid;gap:6px;font-size:12px;color:#bbb;">Emri i produktit *<input id="pmName" required maxlength="100" placeholder="p.sh. ThinkDiag Mini"></label>
+                <label style="display:grid;gap:6px;font-size:12px;color:#bbb;">ID (automatikisht nga emri)<input id="pmIdPreview" readonly placeholder="thinkdiag-mini"></label>
+                <label style="display:grid;gap:6px;font-size:12px;color:#bbb;">Kategoria<select id="pmCategory"><option value="multi">Multimarkë</option><option value="vag">VAG</option><option value="bmw">BMW / MINI</option><option value="accessories">Aksesorë</option><option value="cables">Kabllo</option><option value="software">Softuer</option><option value="other">Tjetër</option></select></label>
+                <label style="display:grid;gap:6px;font-size:12px;color:#bbb;">Çmimi normal (€) *<input id="pmRegular" required type="number" min="0.01" step="0.01" placeholder="45"></label>
+                <label style="display:grid;gap:6px;font-size:12px;color:#bbb;">Çmimi ofertë (€)<input id="pmSale" type="number" min="0.01" step="0.01" placeholder="Lëre bosh pa ofertë"></label>
+                <label style="display:grid;gap:6px;font-size:12px;color:#bbb;">Fotografia (nga telefoni / kompjuteri)<input id="pmImage" type="file" accept="image/png,image/jpeg,image/webp"></label>
+                <label style="grid-column:1/-1;display:grid;gap:6px;font-size:12px;color:#bbb;">Përshkrimi<textarea id="pmDescription" rows="3" maxlength="1000" placeholder="Përshkrimi i produktit"></textarea></label>
+                <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:#ddd;"><input id="pmInStock" type="checkbox"> IN STOCK</label>
+                <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:#ddd;"><input id="pmActive" type="checkbox" checked> Shfaq në dyqan</label>
+                <div style="grid-column:1/-1;display:flex;gap:9px;flex-wrap:wrap;">
+                  <button class="primary" type="submit" id="pmSaveButton">Ruaj produktin</button>
+                  <button class="stock-toggle" type="button" id="pmCancelEdit" style="display:none;">Anulo ndryshimet</button>
+                </div>
+              </form>
+              <p style="color:#888;font-size:11px;margin:12px 0 0;">Fotografitë ruhen në Supabase Storage. Produktet e reja shfaqen automatikisht në faqen kryesore.</p>
+            </div>
             <div id="stockList">
               <div class="empty-message">Duke ngarkuar produktet...</div>
             </div>
