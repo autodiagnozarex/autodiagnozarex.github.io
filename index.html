@@ -1552,10 +1552,54 @@ body.detail-open main > section:not(.product-detail-page) {
       }
     }
 
-  </style>
+  
+    /* REX cinematic intro — responsive logo-only reveal */
+    #rexIntro {
+      position:fixed; inset:0; z-index:1000000; display:flex; align-items:center; justify-content:center;
+      background:#030303; opacity:1; visibility:visible; overflow:hidden;
+      transform:scale(1); filter:blur(0);
+      transition:opacity 1.15s cubic-bezier(.22,.75,.25,1), transform 1.25s cubic-bezier(.22,.75,.25,1),
+                 filter 1.15s ease, visibility 0s linear 1.15s;
+      will-change:opacity,transform,filter;
+    }
+    #rexIntro::before {
+      content:""; position:absolute; width:min(100vw,900px); aspect-ratio:1; border-radius:50%;
+      background:radial-gradient(circle,rgba(220,0,20,.27) 0%,rgba(150,0,12,.10) 38%,transparent 70%);
+      filter:blur(24px); animation:rexGlow 2.5s ease-in-out infinite alternate;
+    }
+    #rexIntro::after {
+      content:""; position:absolute; top:-35%; bottom:-35%; left:-55%; width:30%; transform:rotate(20deg);
+      background:linear-gradient(90deg,transparent,rgba(255,255,255,.20),rgba(255,255,255,.04),transparent);
+      animation:rexSweep 2.25s cubic-bezier(.35,.05,.25,1) .2s both;
+    }
+    #rexIntro img {
+      position:relative; z-index:1; display:block; width:min(66vw,470px); max-height:62vh;
+      object-fit:contain; filter:drop-shadow(0 0 30px rgba(230,0,20,.5));
+      animation:rexLogoIn 1.15s cubic-bezier(.16,1,.3,1) both;
+    }
+    #rexIntro.hide { opacity:0; visibility:hidden; transform:scale(1.045); filter:blur(9px); pointer-events:none; }
+    body.rex-intro-active { overflow:hidden; }
+    body.rex-intro-active .floating-cart-button {
+      opacity:0 !important; visibility:hidden !important; pointer-events:none !important;
+      transform:translateY(18px) scale(.88) !important;
+    }
+    .floating-cart-button {
+      transition:opacity .55s ease, visibility .55s ease, transform .55s cubic-bezier(.2,.8,.2,1),
+                 filter .2s ease, box-shadow .2s ease !important;
+    }
+    @media (max-width:760px) { #rexIntro img { width:min(82vw,420px); max-height:54vh; } }
+    @media (min-width:1400px) { #rexIntro img { width:min(48vw,520px); } }
+    @keyframes rexGlow { from { opacity:.58; transform:scale(.9); } to { opacity:1; transform:scale(1.12); } }
+    @keyframes rexSweep { 0% { left:-55%; opacity:0; } 12% { opacity:1; } 100% { left:135%; opacity:0; } }
+    @keyframes rexLogoIn { from { opacity:0; transform:scale(.76); } 65% { opacity:1; } to { opacity:1; transform:scale(1); } }
+    @media (prefers-reduced-motion:reduce) { #rexIntro, #rexIntro * { animation:none!important; transition:none!important; } }
+</style>
   
 </head>
-<body>
+<body class="rex-intro-active">
+  <div id="rexIntro" aria-label="REX logo intro">
+    <img src="images/rex-logo.png" alt="REX">
+  </div>
   <!-- HEADER -->
   <header>
     <div class="container navbar">
@@ -2228,7 +2272,7 @@ body.detail-open main > section:not(.product-detail-page) {
 
     // KËRKIMI DHE FILTRIMI I PRODUKTEVE
     const productSearch = document.getElementById("productSearch");
-    const productCards = Array.from(document.querySelectorAll(".product-card"));
+    let productCards = Array.from(document.querySelectorAll(".product-card"));
     const filterButtons = document.querySelectorAll(".filter-btn");
     const noResults = document.getElementById("noResults");
     const resultsCount = document.getElementById("resultsCount");
@@ -2406,28 +2450,28 @@ function openProductDetail(card) {
 }
 
 // Klikimi mbi kartën hap faqen e detajeve.
-// Butoni ekzistues "Porosit" hap formularin e porosisë online.
-productCards.forEach(function (card) {
-  card.style.cursor = "pointer";
-
-  card.addEventListener("click", function (event) {
-    if (event.target.closest(".order-btn, .add-cart-btn")) return;
-    openProductDetail(card);
-  });
-
-  card.setAttribute("tabindex", "0");
-  card.setAttribute("role", "button");
-
-  card.addEventListener("keydown", function (event) {
-    if (
-      (event.key === "Enter" || event.key === " ") &&
-      !event.target.closest(".order-btn, .add-cart-btn")
-    ) {
-      event.preventDefault();
+function bindProductCards() {
+  productCards = Array.from(document.querySelectorAll(".product-card"));
+  productCards.forEach(function (card) {
+    if (card.dataset.detailBound === "true") return;
+    card.dataset.detailBound = "true";
+    card.style.cursor = "pointer";
+    card.addEventListener("click", function (event) {
+      if (event.target.closest(".order-btn, .add-cart-btn")) return;
       openProductDetail(card);
-    }
+    });
+    card.setAttribute("tabindex", "0");
+    card.setAttribute("role", "button");
+    card.addEventListener("keydown", function (event) {
+      if ((event.key === "Enter" || event.key === " ") && !event.target.closest(".order-btn, .add-cart-btn")) {
+        event.preventDefault();
+        openProductDetail(card);
+      }
+    });
   });
-});
+}
+window.__rexRefreshProductCards = bindProductCards;
+bindProductCards();
 
 // Kthehu në katalog
 function closeProductDetail() {
@@ -2672,7 +2716,7 @@ window.addEventListener("popstate", function () {
       let product = null;
       if (addButton.id === "detailAddCart") {
         const title = document.getElementById("detailTitle").textContent.trim();
-        const card = cards.find(item => item.querySelector("h3").textContent.trim() === title);
+        const card = Array.from(document.querySelectorAll(".product-card")).find(item => item.querySelector("h3")?.textContent.trim() === title);
         const button = card?.querySelector(".order-btn");
         if (button) product = getCardProduct(button);
       } else product = getCardProduct(addButton);
@@ -2937,6 +2981,112 @@ window.addEventListener("popstate", function () {
   })();
   </script>
 
+
+
+  <script>
+  (function () {
+    "use strict";
+    const intro = document.getElementById("rexIntro");
+    if (intro) {
+      // Shporta shfaqet vetëm pasi përfundon animacioni dhe fade-i i logos.
+      window.setTimeout(function () {
+        intro.classList.add("hide");
+        window.setTimeout(function () {
+          document.body.classList.remove("rex-intro-active");
+          intro.remove();
+        }, 1150);
+      }, 2850);
+    } else {
+      document.body.classList.remove("rex-intro-active");
+    }
+
+    const cfg = window.REX_SUPABASE_CONFIG || {};
+    if (!cfg.url || !cfg.anonKey || !window.supabase) return;
+    const db = window.supabase.createClient(cfg.url, cfg.anonKey);
+    const grid = document.getElementById("productGrid");
+    if (!grid) return;
+
+    const esc = value => String(value ?? "").replace(/[&<>"']/g, ch => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+    const categoryNames = { vag:"VAG", bmw:"BMW / MINI", multi:"Multimarkë", accessories:"Aksesorë", cables:"Kabllo", software:"Softuer" };
+    function renderCard(row) {
+      const name = esc(row.name);
+      const category = String(row.category || "other").toLowerCase();
+      const categoryLabel = categoryNames[category] || esc(row.category || "Produkte");
+      const image = row.image_url || "";
+      const description = esc(row.description || "Pajisje dhe aksesorë diagnostikues për vetura.");
+      const search = esc([row.name,row.category,row.description].filter(Boolean).join(" ").toLowerCase());
+      const price = row.regular_price == null ? "0" : String(row.regular_price);
+      return `<article class="product-card" data-rex-dynamic="true" data-product-id="${esc(row.id)}" data-category="${esc(category)}" data-search="${search}" data-stock="out">
+        <div class="product-image"><span class="product-tag">${categoryLabel}</span>${image ? `<img src="${esc(image)}" alt="${name}" loading="lazy">` : `<div style="color:#777;font-size:42px">⚙</div>`}</div>
+        <div class="product-content"><div class="product-category">${categoryLabel}</div><div class="stock-status" aria-live="polite"></div><h3>${name}</h3><p class="product-description">${description}</p><ul class="product-details"><li>Kontrollo përputhshmërinë para porosisë</li><li>Pagesë në dorëzim</li></ul><div class="product-bottom"><div class="price">${esc(price)}€ <small>/ copë</small></div><div class="product-actions"><button class="order-btn" type="button" data-product="${name}" data-price="${esc(price)}€">BUY NOW</button><button class="add-cart-btn" type="button" data-product="${name}" data-price="${esc(price)}€">＋ ADD TO CART</button></div></div></div></article>`;
+    }
+
+    async function loadCatalog() {
+      const [metaResult, stockResult] = await Promise.all([
+        db.from("products").select("id,name,category,description,image_url,is_active").eq("is_active", true).order("created_at", {ascending:true}),
+        db.from("product_stock").select("product_id,product_name,in_stock,regular_price,sale_price")
+      ]);
+      if (metaResult.error) { console.error("REX catalog:", metaResult.error); return; }
+      const stock = new Map((stockResult.data || []).map(row => [row.product_id,row]));
+      const rows = metaResult.data || [];
+      if (window.__rexRegisterProducts) window.__rexRegisterProducts(rows);
+      const legacyTitleIds = {"Delphi DS150E":"delphi-ds150e","BMW ENET":"bmw-enet","VAG-KKL":"vag-kkl","HEX-V2":"vcds-hex-v2"};
+      const activeIds = new Set(rows.map(row => String(row.id)));
+      // Remove hidden/deleted dynamic products and hide legacy cards that are no longer active.
+      Array.from(grid.querySelectorAll(".product-card")).forEach(card => {
+        const title = card.querySelector("h3")?.textContent.trim();
+        if (!card.dataset.productId && legacyTitleIds[title]) card.dataset.productId = legacyTitleIds[title];
+        if (card.dataset.productId && !activeIds.has(card.dataset.productId)) card.remove();
+      });
+      const legacyIds = new Set(["delphi-ds150e","bmw-enet","vag-kkl","vcds-hex-v2"]);
+      rows.forEach(row => {
+        const card = grid.querySelector(`.product-card[data-product-id="${CSS.escape(row.id)}"]`);
+        const legacy = legacyIds.has(row.id) ? Array.from(grid.querySelectorAll(".product-card")).find(c => {
+          const b = c.querySelector(".order-btn");
+          const title = c.querySelector("h3")?.textContent.trim();
+          return b && (b.dataset.product === row.name || title === row.name || (row.id === "vcds-hex-v2" && title === "HEX-V2"));
+        }) : null;
+        const target = card || legacy;
+        if (target) {
+          target.dataset.productId = row.id;
+          target.dataset.category = String(row.category || target.dataset.category || "other").toLowerCase();
+          const title = target.querySelector("h3"); if (title) title.textContent = row.name;
+          const desc = target.querySelector(".product-description"); if (desc && row.description) desc.textContent = row.description;
+          const cat = target.querySelector(".product-category"); if (cat) cat.textContent = categoryNames[String(row.category || "").toLowerCase()] || row.category || "Produkte";
+          const img = target.querySelector(".product-image img"); if (img && row.image_url) { img.src = row.image_url; img.alt = row.name; }
+          const order = target.querySelector(".order-btn"), add = target.querySelector(".add-cart-btn");
+          if (order) order.dataset.product = row.name;
+          if (add) add.dataset.product = row.name;
+        } else {
+          grid.insertAdjacentHTML("beforeend", renderCard({...row, ...stock.get(row.id)}));
+        }
+      });
+      // Prices and stock are controlled by the same existing product_stock table.
+      if (window.__rexReloadStock) await window.__rexReloadStock();
+      if (window.__rexRefreshProductCards) window.__rexRefreshProductCards();
+      // Dynamic cards are included in the existing catalogue search/filter controls.
+      const search = document.getElementById("productSearch");
+      const filters = Array.from(document.querySelectorAll(".filter-btn"));
+      function filterCards() {
+        const term = (search?.value || "").toLowerCase().trim();
+        const active = document.querySelector(".filter-btn.active")?.dataset.filter || "all";
+        const cards = Array.from(grid.querySelectorAll(".product-card"));
+        let count = 0;
+        cards.forEach(card => {
+          const match = (!term || (card.dataset.search + " " + card.textContent).toLowerCase().includes(term)) && (active === "all" || card.dataset.category === active);
+          card.hidden = !match; if (match) count++;
+        });
+        const result = document.getElementById("resultsCount");
+        if (result) result.textContent = count + (document.documentElement.lang === "en" ? " products" : " produkte");
+      }
+      if (search && !search.dataset.rexDynamicBound) { search.addEventListener("input", filterCards); search.dataset.rexDynamicBound = "1"; }
+      filters.forEach(btn => { if (!btn.dataset.rexDynamicBound) { btn.addEventListener("click", () => { filters.forEach(b => { b.classList.toggle("active", b === btn); b.setAttribute("aria-pressed", b === btn ? "true" : "false"); }); filterCards(); }); btn.dataset.rexDynamicBound = "1"; } });
+      filterCards();
+    }
+    loadCatalog();
+    db.channel("rex-public-products").on("postgres_changes", {event:"*",schema:"public",table:"products"}, loadCatalog).subscribe();
+  })();
+  </script>
 
 </body>
 </html>
