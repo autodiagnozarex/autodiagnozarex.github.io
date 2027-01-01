@@ -1045,7 +1045,13 @@
       return;
     }
 
-    allProducts = data || [];
+    const metaResult = await db.from("products").select("*");
+    if (metaResult.error) {
+      list.innerHTML = `<div class="empty-message">U ngarkua stoku, por jo katalogu: ${escapeHtml(metaResult.error.message)}</div>`;
+      return;
+    }
+    const metadata = new Map((metaResult.data || []).map(item => [item.id, item]));
+    allProducts = (data || []).map(item => ({ ...item, ...(metadata.get(item.product_id) || {}) }));
     renderStock();
   }
 
@@ -1076,7 +1082,12 @@
                 product.product_id
               )}</h4>
 
-              <p>Disponueshmëria dhe çmimet e produktit në dyqan.</p>
+              <p>${escapeHtml(product.category || "Produkte")} · ${product.is_active === false ? "I fshehur nga dyqani" : "Aktiv në dyqan"}</p>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 14px;">
+                <button type="button" class="stock-toggle" data-edit-product="${escapeHtml(product.product_id)}">✎ Ndrysho produktin</button>
+                <button type="button" class="stock-toggle" data-toggle-active="${escapeHtml(product.product_id)}">${product.is_active === false ? "Shfaq në dyqan" : "Fshih nga dyqani"}</button>
+                <button type="button" class="stock-toggle" data-delete-product="${escapeHtml(product.product_id)}" style="border-color:#9b3030;color:#ff7777;">Fshi</button>
+              </div>
 
               <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:15px 0;">
                 <div>
@@ -1134,6 +1145,101 @@
         await saveProductPrices(button.dataset.savePrices, button);
       });
     });
+    list.querySelectorAll("[data-edit-product]").forEach(button => button.addEventListener("click", () => beginProductEdit(button.dataset.editProduct)));
+    list.querySelectorAll("[data-toggle-active]").forEach(button => button.addEventListener("click", () => toggleProductActive(button.dataset.toggleActive)));
+    list.querySelectorAll("[data-delete-product]").forEach(button => button.addEventListener("click", () => deleteProduct(button.dataset.deleteProduct)));
+  }
+
+  // PRODUCT CATALOG CRUD
+  const pmForm = document.getElementById("productManagerForm");
+  const pmName = document.getElementById("pmName");
+  const pmIdPreview = document.getElementById("pmIdPreview");
+  const pmOriginalId = document.getElementById("pmOriginalId");
+  const pmSaveButton = document.getElementById("pmSaveButton");
+  const pmCancelEdit = document.getElementById("pmCancelEdit");
+  const slugify = value => String(value || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0,70);
+  if (pmName) pmName.addEventListener("input", () => { if (!pmOriginalId.value) pmIdPreview.value = slugify(pmName.value); });
+  if (pmCancelEdit) pmCancelEdit.addEventListener("click", resetProductForm);
+
+  function resetProductForm() {
+    if (!pmForm) return;
+    pmForm.reset(); pmOriginalId.value = ""; pmIdPreview.value = "";
+    document.getElementById("pmActive").checked = true;
+    pmSaveButton.textContent = "Ruaj produktin"; pmCancelEdit.style.display = "none";
+  }
+
+  function beginProductEdit(id) {
+    const item = allProducts.find(product => product.product_id === id);
+    if (!item) return;
+    pmOriginalId.value = id; pmName.value = item.name || item.product_name || "";
+    pmIdPreview.value = id; pmCategory.value = item.category || "other";
+    document.getElementById("pmDescription").value = item.description || "";
+    document.getElementById("pmRegular").value = item.regular_price ?? "";
+    document.getElementById("pmSale").value = item.sale_price ?? "";
+    document.getElementById("pmInStock").checked = item.in_stock === true;
+    document.getElementById("pmActive").checked = item.is_active !== false;
+    document.getElementById("pmImage").value = "";
+    pmSaveButton.textContent = "Ruaj ndryshimet"; pmCancelEdit.style.display = "inline-flex";
+    pmForm.scrollIntoView({behavior:"smooth",block:"center"});
+  }
+
+  async function uploadProductImage(file, id) {
+    if (!file) return null;
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) throw new Error("Lejohen vetëm fotografi PNG, JPG ose WebP.");
+    if (file.size > 6 * 1024 * 1024) throw new Error("Fotografia duhet të jetë maksimum 6 MB.");
+    const extension = file.type === "image/jpeg" ? "jpg" : file.type.split("/")[1];
+    const path = `${id}/${Date.now()}.${extension}`;
+    const { error } = await db.storage.from("product-images").upload(path, file, {upsert:true,contentType:file.type});
+    if (error) throw error;
+    const { data } = db.storage.from("product-images").getPublicUrl(path);
+    return data.publicUrl;
+  }
+
+  if (pmForm) pmForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const name = pmName.value.trim();
+    const originalId = pmOriginalId.value;
+    const id = originalId || slugify(name);
+    const regular = Number(document.getElementById("pmRegular").value);
+    const saleRaw = document.getElementById("pmSale").value.trim();
+    const sale = saleRaw === "" ? null : Number(saleRaw);
+    if (!name || !id || !Number.isFinite(regular) || regular <= 0 || (sale !== null && (!Number.isFinite(sale) || sale <= 0 || sale >= regular))) {
+      showMessage("Kontrollo emrin dhe çmimet. Oferta duhet të jetë më e ulët se çmimi normal.", true); return;
+    }
+    pmSaveButton.disabled = true; pmSaveButton.textContent = "Duke ruajtur...";
+    try {
+      const existing = allProducts.find(item => item.product_id === id);
+      let imageUrl = existing?.image_url || "";
+      const file = document.getElementById("pmImage").files[0];
+      if (file) imageUrl = await uploadProductImage(file, id);
+      const metadata = {id,name,category:document.getElementById("pmCategory").value,description:document.getElementById("pmDescription").value.trim(),image_url:imageUrl,is_active:document.getElementById("pmActive").checked,updated_at:new Date().toISOString()};
+      const {error:metaError} = await db.from("products").upsert(metadata,{onConflict:"id"});
+      if (metaError) throw metaError;
+      const stock = {product_id:id,product_name:name,in_stock:document.getElementById("pmInStock").checked,regular_price:Number(regular.toFixed(2)),sale_price:sale === null ? null : Number(sale.toFixed(2)),updated_at:new Date().toISOString()};
+      const {error:stockError} = await db.from("product_stock").upsert(stock,{onConflict:"product_id"});
+      if (stockError) throw stockError;
+      resetProductForm(); await loadStock();
+      showMessage(originalId ? "Produkti u përditësua me sukses." : "Produkti i ri u shtua me sukses.");
+    } catch (error) {
+      showMessage("Produkti nuk u ruajt: " + error.message, true);
+    } finally { pmSaveButton.disabled = false; pmSaveButton.textContent = pmOriginalId.value ? "Ruaj ndryshimet" : "Ruaj produktin"; }
+  });
+
+  async function toggleProductActive(id) {
+    const item = allProducts.find(product => product.product_id === id); if (!item) return;
+    const {error} = await db.from("products").update({is_active:item.is_active === false,updated_at:new Date().toISOString()}).eq("id",id);
+    if (error) { showMessage("Nuk u ndryshua publikimi: " + error.message,true); return; }
+    await loadStock(); showMessage("Publikimi i produktit u ndryshua.");
+  }
+
+  async function deleteProduct(id) {
+    const item = allProducts.find(product => product.product_id === id); if (!item) return;
+    if (!confirm(`A je i sigurt që dëshiron ta fshish produktin ${item.name || item.product_name || id}?`)) return;
+    const {error} = await db.from("products").delete().eq("id",id);
+    if (error) { showMessage("Produkti nuk u fshi: " + error.message,true); return; }
+    const {error:stockError} = await db.from("product_stock").delete().eq("product_id",id);
+    if (stockError) { showMessage("Produkti u hoq nga katalogu, por rreshti i stokut nuk u fshi: " + stockError.message,true); return; }
+    await loadStock(); showMessage("Produkti u fshi nga katalogu.");
   }
 
   async function saveProductPrices(productId, button) {
