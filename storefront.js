@@ -37,7 +37,7 @@
   // PRODUCT DATABASE IDs
   // ==========================================
 
-  const products = [
+  let products = [
     { id: "delphi-ds150e", names: ["Delphi DS150E"] },
     { id: "bmw-enet", names: ["BMW ENET"] },
     { id: "vag-kkl", names: ["VAG-KKL", "Kabllo VAG-KKL"] },
@@ -75,6 +75,21 @@
       )
       .map(product => product.id);
   }
+
+  // Register products loaded dynamically from the public products table.
+  window.__rexRegisterProducts = function (rows) {
+    (rows || []).forEach(row => {
+      if (!row || !row.id || !row.name) return;
+      const id = String(row.id);
+      const name = String(row.name);
+      const existing = products.find(item => item.id === id);
+      if (existing) {
+        if (!existing.names.includes(name)) existing.names.unshift(name);
+      } else {
+        products.push({ id, names: [name] });
+      }
+    });
+  };
 
   function isInStock(productName) {
     const id = findProductId(productName);
@@ -504,6 +519,8 @@
     }
   }
 
+  window.__rexReloadStock = loadStock;
+
   // ==========================================
   // ORDER FORM
   // ==========================================
@@ -679,6 +696,16 @@
         this.dataset.price
       );
     });
+  });
+
+  // Dynamically added product cards are handled here (static cards keep their original listeners).
+  document.addEventListener("click", function (event) {
+    const button = event.target && event.target.closest
+      ? event.target.closest(".product-card[data-rex-dynamic='true'] .order-btn")
+      : null;
+    if (!button) return;
+    event.preventDefault();
+    openOrder(button.dataset.product, button.dataset.price);
   });
 
   const detailOrderButton = document.getElementById("detailOrder");
